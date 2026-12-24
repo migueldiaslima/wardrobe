@@ -1,5 +1,6 @@
 import type { Garment } from '../types'
 import { GeminiError, MODELS, imagePart, post } from '../gemini/client'
+import { instructionForIssue, type PhotoIssue } from './quality'
 
 /** Normalized bounding box in 0..1 image coordinates. */
 export interface CropBox {
@@ -21,6 +22,8 @@ export type Tags = Pick<
 > & {
   price?: number
   cropBox?: CropBox
+  issue?: PhotoIssue
+  instruction?: string
 }
 
 const en = (...v: string[]) => ({ type: 'STRING', enum: v })
@@ -40,6 +43,7 @@ export const TAG_SCHEMA = {
     seasons: { type: 'ARRAY', items: en('warm', 'cold') },
     price: { type: 'NUMBER' },
     box_2d: { type: 'ARRAY', items: { type: 'INTEGER' } },
+    photo_issue: en('ok', 'blurry', 'cutoff', 'multiple'),
   },
 }
 
@@ -71,7 +75,12 @@ seasons:
 - ["cold"] only: insulating or winter pieces (sweater, hoodie, sweatshirt, cardigan, fleece, flannel shirt, wool coat, puffer, parka, boots).
 - ["warm", "cold"]: year-round staples (t-shirt, cotton or oxford shirt, jeans, chinos, tailored trousers, unstructured blazer, overshirt, sneakers, running shoes, training top).
 price: only if a price tag or store listing price for the main product is visible. Return the current selling price as a plain number without currency symbol. If there is a crossed-out original price and a lower sale price, return the lower sale price. Ignore shipping fees and prices on recommended items.
-box_2d: [ymin, xmin, ymax, xmax] integers from 0 to 1000 tightly enclosing ONLY the target garment (exclude web page chrome, text, price labels, thumbnails, and other garments worn by a model).`
+box_2d: [ymin, xmin, ymax, xmax] integers from 0 to 1000 tightly enclosing ONLY the target garment (exclude web page chrome, text, price labels, thumbnails, and other garments worn by a model).
+photo_issue:
+- "ok": the target garment is reasonably sharp, complete, and clearly identifiable (including a shop listing or model shot where one single product is clearly the item being sold).
+- "blurry": too blurred or out of focus to see fabric colour, pattern, or shape clearly.
+- "cutoff": a substantial part of the target garment is cut off outside the image edge.
+- "multiple": several separate garments are shown together with no single clear product being sold (such as a pile of clothes, closet rack, or flat-lay of multiple pieces).`
 
 const SHOP_ADDENDUM = `
 This image is from a shop or product listing. Focus strictly on the product being sold, extract its current selling price if visible, and always return a tight box_2d around that product only.`
@@ -175,6 +184,9 @@ export function clean(t: any): Tags {
     return out.length ? out : fallback
   }
   const cropBox = parseCropBox(src.box_2d, src.cropBox)
+  const rawIssue = src.photo_issue ?? src.issue
+  const issue: PhotoIssue | undefined =
+    rawIssue === 'blurry' || rawIssue === 'cutoff' || rawIssue === 'multiple' ? rawIssue : undefined
   const out: Tags = {
     name: String(src.name || 'New piece').trim().slice(0, 60) || 'New piece',
     slot: pick(src.slot, ['top', 'mid', 'outer', 'bottom', 'shoes'], 'top'),
@@ -188,5 +200,9 @@ export function clean(t: any): Tags {
     price: parsePrice(src.price),
   }
   if (cropBox) out.cropBox = cropBox
+  if (issue) {
+    out.issue = issue
+    out.instruction = instructionForIssue(issue)
+  }
   return out
 }

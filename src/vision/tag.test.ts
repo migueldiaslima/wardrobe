@@ -92,4 +92,22 @@ describe('tagGarment and clean', () => {
       height: 0.4,
     })
   })
+
+  it('maps model photo_issue values to one short plain instruction', () => {
+    const blurry = clean({ photo_issue: 'blurry' })
+    expect(blurry.issue).toBe('blurry')
+    expect(blurry.instruction).toBe('Photo is blurry. Hold steady and take it again in good light.')
+
+    const cutoff = clean({ photo_issue: 'cutoff' })
+    expect(cutoff.issue).toBe('cutoff')
+    expect(cutoff.instruction).toBe('Part of the piece is cut off. Step back so the whole item fits in frame.')
+
+    const multiple = clean({ photo_issue: 'multiple' })
+    expect(multiple.issue).toBe('multiple')
+    expect(multiple.instruction).toBe('Several pieces are in this photo. Photograph one piece at a time.')
+
+    const ok = clean({ photo_issue: 'ok' })
+    expect(ok.issue).toBeUndefined()
+    expect(ok.instruction).toBeUndefined()
+  })
 })
