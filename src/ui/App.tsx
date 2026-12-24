@@ -6,13 +6,14 @@ import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } 
 import { shrink } from '../vision/image'
 import { tagGarment } from '../vision/tag'
 import { GarmentForm } from './GarmentForm'
+import { Outfits } from './Outfits'
 import { TryOn } from './TryOn'
 import { Bar, OutfitCard, Pic, cap, useBlobUrl } from './parts'
 
 const PREVIEW = import.meta.env.VITE_PREVIEW === '1'
 const isSample = (g: Garment) => g.id.startsWith('demo-')
 const RAILS: [Slot, string][] = [['top', 'Tops'], ['mid', 'Layers'], ['outer', 'Coats'], ['bottom', 'Bottoms'], ['shoes', 'Shoes']]
-const TABS = ['Wardrobe', 'Shop', 'Try on', 'Settings'] as const
+const TABS = ['Wardrobe', 'Outfits', 'Shop', 'Try on', 'Settings'] as const
 type Tab = (typeof TABS)[number]
 type Draft = { g: Garment; note?: string; isNew: boolean }
 
@@ -91,6 +92,7 @@ export function App() {
   }
 
   if (!garments) return null
+  const tryLook = (ids: string[]) => { setWear(ids); setTab('Try on'); scrollTo(0, 0) }
   const remove = (g: Garment) => { save(latest.current.filter(x => x.id !== g.id)); if (g.imageId) store.removeBlob(g.imageId); setDraft(undefined) }
   const reviewed = (id: string) => {
     const rest = waiting.filter(x => x !== id)
@@ -109,11 +111,12 @@ export function App() {
         {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
           Check {waiting.length} new {waiting.length === 1 ? 'piece' : 'pieces'}</button>}
         {tab === 'Wardrobe' && <Wardrobe owned={owned} settings={settings} onPhotos={f => addPhotos(f, 'owned')} onOpen={g => setDraft({ g, isNew: false })} onNew={() => setDraft({ g: blank('owned'), isNew: true })} />}
+        {tab === 'Outfits' && <Outfits owned={owned} weights={settings.weights} onTry={tryLook} />}
         {tab === 'Shop' && <Shop owned={owned} candidates={candidates} settings={settings} picked={picked} setPicked={setPicked}
           onPhotos={f => addPhotos(f, 'candidate')} onNew={() => setDraft({ g: blank('candidate'), isNew: true })}
           onEdit={g => setDraft({ g, isNew: false })}
           onBought={g => save(all.map(x => (x.id === g.id ? { ...x, status: 'owned' } : x)))} onDrop={remove}
-          onTry={ids => { setWear(ids); setTab('Try on'); scrollTo(0, 0) }} />}
+          onTry={tryLook} />}
         {tab === 'Try on' && <TryOn garments={all} settings={settings} wear={wear} setWear={setWear} goSettings={() => setTab('Settings')} />}
         {tab === 'Settings' && <SettingsView settings={settings} save={saveSettings} garments={all}
           restored={r => { show(r.garments); setSettings(r.settings) }} clearAll={() => save([])} />}
