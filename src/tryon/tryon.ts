@@ -1,7 +1,7 @@
 import type { Garment, TryOnRequest } from '../types'
 import { GeminiError, MODELS, fromBase64, imagePart, post, toBase64 } from '../gemini/client'
 
-/** Bump when the prompt changes, so cached looks are not reused. */
+/** Bump when the prompt changes. New looks are saved under the new version, older ones stay visible. */
 export const PROMPT_VERSION = 1
 
 const ORDER = ['top', 'mid', 'outer', 'bottom', 'shoes']
@@ -71,6 +71,12 @@ export async function turnaround(still: Blob, key: string, seconds = 6): Promise
   throw new GeminiError('Google returned no video. Try again, or use a different still.')
 }
 
-export function lookKey(ids: string[], personIds: string[], size: string): string {
-  return `look:v${PROMPT_VERSION}:${size}:${[...personIds].join(',')}:${[...ids].sort().join('+')}`
+export function lookKey(ids: string[], personIds: string[], size: string, version = PROMPT_VERSION): string {
+  return `look:v${version}:${size}:${[...personIds].join(',')}:${[...ids].sort().join('+')}`
+}
+
+/** Every key this outfit may be saved under, best first: newest prompt, then the chosen size. */
+export function lookKeys(ids: string[], personIds: string[], size: '1K' | '2K', version = PROMPT_VERSION): string[] {
+  const sizes = size === '1K' ? ['1K', '2K'] : ['2K', '1K']
+  return Array.from({ length: version }, (_, i) => version - i).flatMap(v => sizes.map(s => lookKey(ids, personIds, s, v)))
 }
