@@ -3,6 +3,7 @@ import type { Garment, Settings, Slot } from '../types'
 import { DEMO, DEMO_CANDIDATES } from '../engine/demo'
 import { evaluatePurchase, rankOwned, scoreWardrobe, suggest, OCCASIONS } from '../engine/engine'
 import { takeShared } from '../store/share'
+import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
 import { shrink } from '../vision/image'
 import { tagGarment } from '../vision/tag'
@@ -60,13 +61,32 @@ export function App() {
   const waiting = queue.filter(id => all.some(g => g.id === id))
   const current = review && all.find(g => g.id === waiting[0])
 
+  const tryLook = (ids: string[]) => { setWear(ids); setTab('Try on'); scrollTo(0, 0) }
+  // A shared picture that could be either the try-on result or a piece in a shop
+  const [asking, setAsking] = useState<File>()
+  const shopPiece = (file: File) => { setAsking(undefined); setTab('Shop'); addPhotos([file], 'candidate') }
+  async function lookResult(file: File) {
+    setAsking(undefined)
+    try {
+      const ids = await receiveLook(file)
+      if (ids) tryLook(ids); else shopPiece(file)
+    } catch (e) { setError((e as Error).message) }
+  }
+  async function shared(file: File) {
+    const waiting = await waitingLook().catch(() => undefined)
+    const clip = file.type.startsWith('video/')
+    if (!waiting || !!waiting.clip !== clip) {
+      if (clip) setError('No outfit is waiting for a clip. Add it in the Try on tab.')
+      else shopPiece(file)
+    } else if (clip) await lookResult(file)
+    else setAsking(file)
+  }
   const loaded = !!garments
   useEffect(() => {
     if (loaded) takeShared().then(s => {
       if (!s) return
-      setTab('Shop')
-      if ('photo' in s) addPhotos([s.photo], 'candidate')
-      else setError(s.problem)
+      if ('photo' in s) shared(s.photo)
+      else { setTab('Shop'); setError(s.problem) }
     })
   }, [loaded])
 
@@ -109,7 +129,6 @@ export function App() {
   }
 
   if (!garments) return null
-  const tryLook = (ids: string[]) => { setWear(ids); setTab('Try on'); scrollTo(0, 0) }
   const remove = (g: Garment) => { save(latest.current.filter(x => x.id !== g.id)); if (g.imageId) store.removeBlob(g.imageId); setDraft(undefined) }
   const reviewed = (id: string) => {
     const rest = waiting.filter(x => x !== id)
@@ -123,6 +142,10 @@ export function App() {
         {PREVIEW && <p className="note strip">Preview with a sample wardrobe. Photo reading and try-on run only in the hosted app.</p>}
         {!PREVIEW && isDemo && <p className="note strip">Sample wardrobe. Your first photo replaces it.</p>}
         {!persistent && !PREVIEW && <p className="note strip">This browser blocks storage. Nothing will be kept after you close it.</p>}
+        {asking && <div className="panel ask">
+          <h2>What is this picture?</h2>
+          <div className="row"><button className="main grow" onClick={() => lookResult(asking)}>Try-on picture</button><button className="grow" onClick={() => shopPiece(asking)}>Shop piece</button></div>
+        </div>}
         {busy && <p className="note strip" role="status">{busy}</p>}
         {error && <p className="note strip bad" role="alert">{error}</p>}
         {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
