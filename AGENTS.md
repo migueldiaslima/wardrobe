@@ -20,13 +20,14 @@ Static web app, no server. React, TypeScript, Vite. Data and photos stay in the 
 ## Rules
 1. Edit only files you own. To change anything else, write the request in your pull request text.
 2. One branch per brief, named after it (`a-engine`, `g1-intake`). Small pull requests into `main`, at least one before each gate.
-3. `npm run check` and `npm run build` pass before you push.
+3. Run `npm install` once in a new clone or worktree. `npm run check` and `npm run build` pass before you push.
 4. No new dependency without asking the orchestrator.
 5. Never commit photos, API keys or wardrobe backups. This repo is public.
 6. Model ids live only in `src/gemini/client.ts`.
 7. Zero spend. Default features use free-tier models or the user's Google AI Pro apps. Anything that costs money sits behind the "Allow paid" setting.
 8. Interface text is short and plain. No em dashes anywhere, in text, code or docs.
-9. Stuck for more than 10 minutes: push what works, describe the blocker in the pull request, move to the next item.
+9. If you cannot open a pull request from your machine, push the branch and say so. The orchestrator opens it.
+10. Stuck for more than 10 minutes: push what works, describe the blocker in the pull request, move to the next item.
 
 ## Scoring model
 - An outfit is top + bottom + shoes, plus one layer in cold weather. Every pair must score at least 0.45 on colour, dress level and pattern.
