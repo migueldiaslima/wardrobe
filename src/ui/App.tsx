@@ -10,6 +10,7 @@ import { TryOn } from './TryOn'
 import { Bar, OutfitCard, Pic, cap, useBlobUrl } from './parts'
 
 const PREVIEW = import.meta.env.VITE_PREVIEW === '1'
+const isSample = (g: Garment) => g.id.startsWith('demo-')
 const RAILS: [Slot, string][] = [['top', 'Tops'], ['mid', 'Layers'], ['outer', 'Coats'], ['bottom', 'Bottoms'], ['shoes', 'Shoes']]
 const TABS = ['Wardrobe', 'Shop', 'Try on', 'Settings'] as const
 type Tab = (typeof TABS)[number]
@@ -22,6 +23,10 @@ const blank = (status: Garment['status']): Garment => ({
 
 export function App() {
   const [garments, setGarments] = useState<Garment[]>()
+  // Photo reading takes a while, so writes go through a ref to keep edits made meanwhile
+  const latest = useRef<Garment[]>([])
+  const [queue, setQueue] = useState<string[]>([])
+  const [review, setReview] = useState<{ total: number; notes: Record<string, string> }>()
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [tab, setTab] = useState<Tab>('Wardrobe')
   const [draft, setDraft] = useState<Draft>()
@@ -31,23 +36,30 @@ export function App() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    Promise.all([store.garments(), store.settings()]).then(([g, s]) => { setSettings(s); setGarments(g ?? [...DEMO, ...DEMO_CANDIDATES]) })
+    Promise.all([store.garments(), store.settings(), store.review()]).then(([g, s, q]) => {
+      setSettings(s); setQueue(q); show(g ?? [...DEMO, ...DEMO_CANDIDATES])
+    })
   }, [])
 
-  const save = (next: Garment[]) => { setGarments(next); store.saveGarments(next) }
+  const show = (next: Garment[]) => { latest.current = next; setGarments(next) }
+  const save = (next: Garment[]) => { show(next); store.saveGarments(next) }
+  const saveQueue = (next: string[]) => { setQueue(next); store.saveReview(next) }
   const saveSettings = (s: Settings) => { setSettings(s); store.saveSettings(s) }
   const all = garments ?? []
   const owned = useMemo(() => all.filter(g => g.status === 'owned'), [garments])
   const candidates = useMemo(() => all.filter(g => g.status === 'candidate'), [garments])
-  const isDemo = all.some(g => g.id.startsWith('demo-'))
+  const isDemo = all.some(isSample)
+  const queueRef = useRef(queue)
+  queueRef.current = queue
+  const waiting = queue.filter(id => all.some(g => g.id === id))
+  const current = review && all.find(g => g.id === waiting[0])
 
   async function addPhotos(files: FileList | null, status: Garment['status']) {
     if (!files?.length) return
     setError('')
     const list = [...files]
-    // First real photo replaces the sample wardrobe
-    let base = isDemo ? [] : all
     const added: Garment[] = []
+    const notes: Record<string, string> = {}
     let failed = ''
     for (let i = 0; i < list.length; i++) {
       setBusy(`Reading photo ${i + 1} of ${list.length}`)
@@ -55,19 +67,36 @@ export function App() {
         const photo = await shrink(list[i])
         const g: Garment = { ...blank(status), imageId: await store.saveBlob(photo), createdAt: Date.now() + i }
         try { Object.assign(g, await tagGarment(photo, settings.geminiKey)) }
-        catch (e) { failed = (e as Error).message; g.name = `Piece ${base.length + added.length + 1}`; g.kind = 'garment' }
+        catch (e) {
+          failed = (e as Error).message; notes[g.id] = `${failed} Describe this one yourself.`
+          g.name = `Piece ${latest.current.length + 1}`; g.kind = 'garment'
+        }
         added.push(g)
-        save([...base, ...added])
+        // The first photo of your own clothes replaces the sample wardrobe
+        save([...(status === 'owned' ? latest.current.filter(x => !isSample(x)) : latest.current), g])
       } catch (e) { failed = (e as Error).message }
     }
     setBusy('')
-    if (status === 'candidate' && added.length) setPicked(added[added.length - 1].id)
-    if (added.length === 1) setDraft({ g: added[0], note: failed || 'Filled in from the photo. Correct anything that is off.', isNew: false })
-    else if (failed) setError(`${failed} The photos are saved, tap a piece to describe it yourself.`)
+    if (!added.length) return setError(failed)
+    if (status === 'owned') {
+      const ids = [...queueRef.current, ...added.map(g => g.id)]
+      saveQueue(ids)
+      setReview({ total: ids.length, notes })
+    } else {
+      // In the shop the verdict comes first. Only an unreadable photo needs the form.
+      const last = added[added.length - 1]
+      setPicked(last.id)
+      if (notes[last.id]) setDraft({ g: last, note: notes[last.id], isNew: false })
+    }
   }
 
   if (!garments) return null
-  const remove = (g: Garment) => { save(all.filter(x => x.id !== g.id)); if (g.imageId) store.removeBlob(g.imageId); setDraft(undefined) }
+  const remove = (g: Garment) => { save(latest.current.filter(x => x.id !== g.id)); if (g.imageId) store.removeBlob(g.imageId); setDraft(undefined) }
+  const reviewed = (id: string) => {
+    const rest = waiting.filter(x => x !== id)
+    saveQueue(rest)
+    if (!rest.length) setReview(undefined)
+  }
 
   return (
     <>
@@ -77,6 +106,8 @@ export function App() {
         {!persistent && !PREVIEW && <p className="note strip">This browser blocks storage. Nothing will be kept after you close it.</p>}
         {busy && <p className="note strip" role="status">{busy}</p>}
         {error && <p className="note strip bad" role="alert">{error}</p>}
+        {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
+          Check {waiting.length} new {waiting.length === 1 ? 'piece' : 'pieces'}</button>}
         {tab === 'Wardrobe' && <Wardrobe owned={owned} settings={settings} onPhotos={f => addPhotos(f, 'owned')} onOpen={g => setDraft({ g, isNew: false })} onNew={() => setDraft({ g: blank('owned'), isNew: true })} />}
         {tab === 'Shop' && <Shop owned={owned} candidates={candidates} settings={settings} picked={picked} setPicked={setPicked}
           onPhotos={f => addPhotos(f, 'candidate')} onNew={() => setDraft({ g: blank('candidate'), isNew: true })}
@@ -90,12 +121,18 @@ export function App() {
       <nav>{TABS.map(t => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => { setTab(t); scrollTo(0, 0) }}>{t}</button>)}</nav>
       {draft && <GarmentForm key={draft.g.id} value={draft.g} note={draft.note} onClose={() => setDraft(undefined)}
         onSave={g => {
-          const base = draft.isNew && isDemo && !PREVIEW ? [] : all
+          const base = draft.isNew && g.status === 'owned' && !PREVIEW ? all.filter(x => !isSample(x)) : all
           save(base.some(x => x.id === g.id) ? base.map(x => (x.id === g.id ? g : x)) : [...base, g])
           if (g.status === 'candidate') setPicked(g.id)
           setDraft(undefined)
         }}
         onDelete={draft.isNew ? undefined : () => remove(draft.g)} />}
+      {current && !draft && <GarmentForm key={current.id} value={current}
+        title={review.total > 1 ? `New piece ${review.total - waiting.length + 1} of ${review.total}` : 'New piece'}
+        note={review.notes[current.id] ?? 'Filled in from the photo. Correct anything that is off.'}
+        saveLabel="Looks right" closeLabel="Later" onClose={() => setReview(undefined)}
+        onSave={g => { save(latest.current.map(x => (x.id === g.id ? g : x))); reviewed(g.id) }}
+        onDelete={() => { remove(current); reviewed(current.id) }} />}
     </>
   )
 }

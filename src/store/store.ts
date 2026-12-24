@@ -27,6 +27,9 @@ export const store = {
   saveGarments: (g: Garment[]) => write('garments', g),
   settings: async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, ...(await read<Partial<Settings>>('settings')) }),
   saveSettings: (s: Settings) => write('settings', s),
+  /** Ids of imported pieces still waiting to be checked. */
+  review: async () => (await read<string[]>('review')) ?? [],
+  saveReview: (ids: string[]) => write('review', ids),
   blob: (id: string) => read<Blob>(id),
   async saveBlob(blob: Blob, id = `img:${uid()}`) { await write(id, blob); return id },
   async removeBlob(id: string) { mem.delete(id); try { await del(id) } catch { /* memory only */ } },
