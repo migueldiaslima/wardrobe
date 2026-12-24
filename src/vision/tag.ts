@@ -58,6 +58,7 @@ name: 2 to 4 words, colour first, plain English, like "Navy crew sweater" or "Be
 slot:
 - top: base layer worn directly on skin (t-shirt, tank, polo, oxford shirt, dress shirt, linen shirt, flannel shirt, long-sleeve tee).
 - mid: second layer worn indoors over a top (sweater, jumper, cardigan, sweatshirt, hoodie, fleece, overshirt, shacket, blazer, waistcoat).
+  Sweatshirts are always mid, with or without a hood, zip or print. Signs of a sweatshirt or sweater: thick or brushed fabric, ribbed cuffs and hem, visible knit. A long sleeve alone does not make a piece a top.
 - outer: outdoor coat or weather jacket (wool coat, trench, parka, puffer, down jacket, rain jacket, bomber, leather jacket, denim jacket, field jacket).
 - bottom: trousers, jeans, chinos, shorts, joggers, sweatpants, skirt.
 - shoes: sneakers, trainers, boots, loafers, derbies, oxfords, sandals.
@@ -202,10 +203,14 @@ export function clean(t: any): Tags {
   const rawIssue = src.photo_issue ?? src.issue
   const issue: PhotoIssue | undefined =
     rawIssue === 'blurry' || rawIssue === 'cutoff' || rawIssue === 'multiple' ? rawIssue : undefined
+  const kind = String(src.kind || 'garment').trim().toLowerCase().slice(0, 40) || 'garment'
+  // The model sometimes names a sweatshirt correctly and still files it as a top
+  const layer = /sweat ?shirt|hoodie|hooded|sweater|jumper|pullover|cardigan|fleece|overshirt|shacket|blazer|waistcoat/.test(`${kind} ${String(src.name).toLowerCase()}`)
+  const slot = pick(src.slot, ['top', 'mid', 'outer', 'bottom', 'shoes'], 'top')
   const out: Tags = {
     name: String(src.name || 'New piece').trim().slice(0, 60) || 'New piece',
-    slot: pick(src.slot, ['top', 'mid', 'outer', 'bottom', 'shoes'], 'top'),
-    kind: String(src.kind || 'garment').trim().toLowerCase().slice(0, 40) || 'garment',
+    slot: slot === 'top' && layer ? 'mid' : slot,
+    kind,
     color: normalizeHex(src.color),
     pattern: pick(src.pattern, ['solid', 'subtle', 'bold'], 'solid'),
     formality: Math.min(5, Math.max(1, Math.round((Number(src.formality) || 3) * 2) / 2)),

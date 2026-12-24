@@ -130,3 +130,10 @@ it('waits and tries again when the free limit is reached', async () => {
   expect(f).toHaveBeenCalledTimes(2)
   vi.useRealTimers()
 })
+
+it('files sweatshirts and knits as layers, and leaves real tops alone', () => {
+  const slot = (kind: string, given = 'top') => clean({ kind, slot: given }).slot
+  expect(['crew sweatshirt', 'sweat shirt', 'hoodie', 'crew sweater', 'overshirt'].map(k => slot(k))).toEqual(Array(5).fill('mid'))
+  expect(['long-sleeve tee', 't-shirt', 'oxford shirt', 'polo'].map(k => slot(k))).toEqual(Array(4).fill('top'))
+  expect(slot('fleece jacket', 'outer')).toBe('outer')
+})
