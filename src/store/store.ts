@@ -31,11 +31,11 @@ export const store = {
   review: async () => (await read<string[]>('review')) ?? [],
   saveReview: (ids: string[]) => write('review', ids),
   blob: (id: string) => read<Blob>(id),
-  /** Saved try-on pictures and clips. Their keys start with "look:". */
+  /** Saved try-on pictures and clips ("look:" keys) and the list that names them ("tryon:looks"). */
   async looks(): Promise<string[]> {
     let saved: IDBValidKey[] = []
     try { saved = await keys() } catch { /* memory only */ }
-    return [...new Set([...saved.map(String), ...mem.keys()])].filter(k => k.startsWith('look:'))
+    return [...new Set([...saved.map(String), ...mem.keys()])].filter(k => k.startsWith('look:') || k === 'tryon:looks')
   },
   async saveBlob(blob: Blob, id = `img:${uid()}`) { await write(id, blob); return id },
   async removeBlob(id: string) { mem.delete(id); try { await del(id) } catch { /* memory only */ } },

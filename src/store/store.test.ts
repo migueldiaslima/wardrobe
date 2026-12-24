@@ -7,7 +7,7 @@ const photo = (s: string) => new Blob([s], { type: 'image/jpeg' })
 
 describe('backup', () => {
   it('restores every photo and saved look, and leaves the key out', async () => {
-    const ids = ['img:a', 'img:me', 'look:v1:1K:img:me:demo-0', 'look:v1:1K:img:me:demo-0:turn']
+    const ids = ['img:a', 'img:me', 'look:v1:1K:img:me:demo-0', 'look:v1:1K:img:me:demo-0:turn', 'tryon:looks']
     for (const id of ids) await store.saveBlob(photo(id), id)
     const settings = { ...DEFAULT_SETTINGS, geminiKey: 'secret', personImageIds: ['img:me'] }
     const file = await exportBackup([{ ...DEMO[0], imageId: 'img:a' }], settings)
