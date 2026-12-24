@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { DEMO, DEMO_CANDIDATES } from '../engine/demo'
 import { evaluatePurchase, rankOwned, scoreWardrobe, suggest, OCCASIONS } from '../engine/engine'
+import { takeShared } from '../store/share'
+import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
 import { shrink } from '../vision/image'
 import { tagGarment } from '../vision/tag'
@@ -16,6 +18,9 @@ const RAILS: [Slot, string][] = [['top', 'Tops'], ['mid', 'Layers'], ['outer', '
 const TABS = ['Wardrobe', 'Outfits', 'Shop', 'Try on', 'Settings'] as const
 type Tab = (typeof TABS)[number]
 type Draft = { g: Garment; note?: string; isNew: boolean }
+
+// Needed for sharing screenshots to the app
+if (!PREVIEW && import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(() => {})
 
 const blank = (status: Garment['status']): Garment => ({
   id: uid(), name: '', slot: 'top', kind: '', color: '#3b3d41', pattern: 'solid', formality: 3, fit: 'regular',
@@ -34,6 +39,7 @@ export function App() {
   const [picked, setPicked] = useState<string>('demo-c1')
   const [wear, setWear] = useState<string[]>([])
   const [busy, setBusy] = useState('')
+  const [shopping, setShopping] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -55,10 +61,40 @@ export function App() {
   const waiting = queue.filter(id => all.some(g => g.id === id))
   const current = review && all.find(g => g.id === waiting[0])
 
-  async function addPhotos(files: FileList | null, status: Garment['status']) {
+  const tryLook = (ids: string[]) => { setWear(ids); setTab('Try on'); scrollTo(0, 0) }
+  // A shared picture that could be either the try-on result or a piece in a shop
+  const [asking, setAsking] = useState<File>()
+  const shopPiece = (file: File) => { setAsking(undefined); setTab('Shop'); addPhotos([file], 'candidate') }
+  async function lookResult(file: File) {
+    setAsking(undefined)
+    try {
+      const ids = await receiveLook(file)
+      if (ids) tryLook(ids); else shopPiece(file)
+    } catch (e) { setError((e as Error).message) }
+  }
+  async function shared(file: File) {
+    const waiting = await waitingLook().catch(() => undefined)
+    const clip = file.type.startsWith('video/')
+    if (!waiting || !!waiting.clip !== clip) {
+      if (clip) setError('No outfit is waiting for a clip. Add it in the Try on tab.')
+      else shopPiece(file)
+    } else if (clip) await lookResult(file)
+    else setAsking(file)
+  }
+  const loaded = !!garments
+  useEffect(() => {
+    if (loaded) takeShared().then(s => {
+      if (!s) return
+      if ('photo' in s) shared(s.photo)
+      else { setTab('Shop'); setError(s.problem) }
+    })
+  }, [loaded])
+
+  async function addPhotos(files: ArrayLike<File> | null, status: Garment['status']) {
     if (!files?.length) return
     setError('')
-    const list = [...files]
+    const list = Array.from(files)
+    if (status === 'candidate') setShopping(true)
     const added: Garment[] = []
     const notes: Record<string, string> = {}
     let failed = ''
@@ -78,6 +114,7 @@ export function App() {
       } catch (e) { failed = (e as Error).message }
     }
     setBusy('')
+    setShopping(false)
     if (!added.length) return setError(failed)
     if (status === 'owned') {
       const ids = [...queueRef.current, ...added.map(g => g.id)]
@@ -92,7 +129,6 @@ export function App() {
   }
 
   if (!garments) return null
-  const tryLook = (ids: string[]) => { setWear(ids); setTab('Try on'); scrollTo(0, 0) }
   const remove = (g: Garment) => { save(latest.current.filter(x => x.id !== g.id)); if (g.imageId) store.removeBlob(g.imageId); setDraft(undefined) }
   const reviewed = (id: string) => {
     const rest = waiting.filter(x => x !== id)
@@ -106,13 +142,17 @@ export function App() {
         {PREVIEW && <p className="note strip">Preview with a sample wardrobe. Photo reading and try-on run only in the hosted app.</p>}
         {!PREVIEW && isDemo && <p className="note strip">Sample wardrobe. Your first photo replaces it.</p>}
         {!persistent && !PREVIEW && <p className="note strip">This browser blocks storage. Nothing will be kept after you close it.</p>}
+        {asking && <div className="panel ask">
+          <h2>What is this picture?</h2>
+          <div className="row"><button className="main grow" onClick={() => lookResult(asking)}>Try-on picture</button><button className="grow" onClick={() => shopPiece(asking)}>Shop piece</button></div>
+        </div>}
         {busy && <p className="note strip" role="status">{busy}</p>}
         {error && <p className="note strip bad" role="alert">{error}</p>}
         {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
           Check {waiting.length} new {waiting.length === 1 ? 'piece' : 'pieces'}</button>}
         {tab === 'Wardrobe' && <Wardrobe owned={owned} settings={settings} onPhotos={f => addPhotos(f, 'owned')} onOpen={g => setDraft({ g, isNew: false })} onNew={() => setDraft({ g: blank('owned'), isNew: true })} />}
         {tab === 'Outfits' && <Outfits owned={owned} weights={settings.weights} onTry={tryLook} />}
-        {tab === 'Shop' && <Shop owned={owned} candidates={candidates} settings={settings} picked={picked} setPicked={setPicked}
+        {tab === 'Shop' && <Shop owned={owned} reading={shopping} candidates={candidates} settings={settings} picked={picked} setPicked={setPicked}
           onPhotos={f => addPhotos(f, 'candidate')} onNew={() => setDraft({ g: blank('candidate'), isNew: true })}
           onEdit={g => setDraft({ g, isNew: false })}
           onBought={g => save(all.map(x => (x.id === g.id ? { ...x, status: 'owned' } : x)))} onDrop={remove}
@@ -182,8 +222,8 @@ function Wardrobe({ owned, settings, onPhotos, onOpen, onNew }: {
 
 const VERDICT = { buy: 'Buy it', maybe: 'Think about it', skip: 'Skip it' }
 
-function Shop({ owned, candidates, settings, picked, setPicked, onPhotos, onNew, onEdit, onBought, onDrop, onTry }: {
-  owned: Garment[]; candidates: Garment[]; settings: Settings; picked: string; setPicked: (id: string) => void
+function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhotos, onNew, onEdit, onBought, onDrop, onTry }: {
+  owned: Garment[]; reading: boolean; candidates: Garment[]; settings: Settings; picked: string; setPicked: (id: string) => void
   onPhotos: (f: FileList | null) => void; onNew: () => void; onEdit: (g: Garment) => void; onBought: (g: Garment) => void; onDrop: (g: Garment) => void; onTry: (ids: string[]) => void
 }) {
   const c = candidates.find(g => g.id === picked) ?? candidates[0]
@@ -196,7 +236,8 @@ function Shop({ owned, candidates, settings, picked, setPicked, onPhotos, onNew,
     </header>
     {candidates.length > 1 && <div className="scroller tabs">{candidates.map(g =>
       <button key={g.id} className="hang small" aria-pressed={g.id === c?.id} onClick={() => setPicked(g.id)}><Pic g={g} /><span>{g.name}</span></button>)}</div>}
-    {r && c && <section className={`report ${r.verdict}`}>
+    {/* The last verdict would read as the answer for the new photo */}
+    {!reading && r && c && <section className={`report ${r.verdict}`}>
       <div className="verdict"><div className="hang big"><Pic g={c} /></div>
         <div className="grow"><h2>{VERDICT[r.verdict]}</h2>
           <p>{r.reasons.join(' ')}</p></div></div>
