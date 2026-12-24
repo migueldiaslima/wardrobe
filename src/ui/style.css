@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #1a1917); --card: light-dark(#f0eee6, #262522); --ink: light-dark(#141413, #f5f4ee);
+  --soft: light-dark(#5e5d59, #b5b3a9); --line: light-dark(#d9d6ca, #3d3c37);
+  --clay: light-dark(#b4532f, #e08a6b); --on-clay: light-dark(#fff, #1a1917); --fill: #d97757; --olive: light-dark(#5b6e41, #a3b886);
+  --serif: Newsreader, Georgia, serif; --sans: Figtree, system-ui, sans-serif;
+}
+:root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); overflow-x: clip }
+main { max-width: 760px; margin: auto; padding: 20px max(16px, env(safe-area-inset-left)) 110px }
+h1, h2, h3, p { margin: 0 } h1, h2 { font-family: var(--serif); font-weight: 500; letter-spacing: -.01em }
+h1 { font-size: clamp(32px, 8vw, 44px); line-height: 1.05 } h2 { font-size: 24px; line-height: 1.15 } h3 { font-size: 16px; font-weight: 600; margin: 20px 0 8px }
+h2 small { color: var(--soft); font: 400 15px var(--sans) } h2 b { float: right; font-weight: 500 }
+header { display: grid; gap: 16px; margin-bottom: 24px }
+button, select, input { font: inherit; color: inherit }
+button { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: none; cursor: pointer }
+button:disabled { opacity: .45; cursor: default } :focus-visible { outline: 2px solid var(--clay); outline-offset: 2px }
+.main { background: var(--clay); border-color: var(--clay); color: var(--on-clay); font-weight: 600 }
+.danger { color: var(--clay); border-color: transparent } .link { min-height: 0; padding: 0; border: 0; text-decoration: underline; color: var(--clay) }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } .grow { flex: 1 }
+.note { background: var(--card); padding: 10px 14px; border-radius: 10px; font-size: 15px; margin-bottom: 14px } .bad { color: var(--clay) }
+.fine, .empty { color: var(--soft); font-size: 14px; margin-top: 10px }
+
+.scroller { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding: 0 16px 4px }
+.rail { margin-bottom: 26px } .rail h2 { margin-bottom: 10px }
+.rail .scroller { border-top: 3px solid var(--ink) }
+.rail .hang { position: relative; padding-top: 22px }
+.rail .hang::before { content: ''; position: absolute; top: -3px; left: 50%; width: 2px; height: 26px; background: var(--soft) }
+.shelf .scroller { border-top: 0 } .shelf .hang::before { display: none } .shelf .hang { padding-top: 0 }
+.shelf .hang > svg { height: 84px; border-bottom: 3px solid var(--ink); width: calc(100% + 10px); margin-inline: -5px }
+.hang { flex: 0 0 104px; display: grid; gap: 6px; align-content: start; padding: 0; border: 0; border-radius: 0; text-align: center; font-size: 13px; line-height: 1.25 }
+.hang > svg { width: 100%; height: 118px; display: block } .hang > .photo { width: 100%; height: 130px; object-fit: cover; border-radius: 8px; display: block }
+.hang.small { flex-basis: 78px } .hang.small > svg { height: 84px } .hang.small > .photo { height: 92px } .hang.big { flex-basis: 116px } .hang.big > svg { height: 140px } .hang.big > .photo { height: 160px }
+.hang[aria-pressed] { padding: 8px 4px; border-radius: 10px } .hang[aria-pressed=true] { background: var(--card); box-shadow: inset 0 0 0 2px var(--clay) }
+
+.panel, .report { background: var(--card); border-radius: 16px; padding: 20px 16px; margin: 24px 0; overflow: clip } .panel > p { color: var(--soft); margin: 6px 0 14px }
+.cov { display: grid; grid-template-columns: 116px minmax(0, 1fr) 40px; gap: 10px; align-items: center; font-size: 15px; padding: 5px 0 } .cov > :last-child { text-align: right; font-variant-numeric: tabular-nums }
+.cov.wide { grid-template-columns: minmax(0, 1fr) 48px } .cov.wide > :first-child { grid-column: 1 / -1 }
+.bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden } .bar i { display: block; height: 100%; background: var(--fill); border-radius: 5px }
+
+.tabs { margin-bottom: 14px } .verdict { display: flex; gap: 16px; align-items: center } .verdict h2 { font-size: 34px; margin-bottom: 6px }
+.report.buy h2 { color: var(--olive) } .report.skip h2 { color: var(--clay) } .report > .row { margin-top: 18px }
+dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 12px } dt { font-size: 13px; color: var(--soft) } dd { margin: 0; font: 500 22px/1.2 var(--serif) }
+.outfit { flex: 0 0 132px; margin: 0; padding: 12px 8px; background: var(--bg); border-radius: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-content: start }
+.outfit span { display: grid; border-radius: 6px } .outfit svg { width: 100%; height: 62px } .outfit .photo { width: 100%; height: 62px; object-fit: cover; border-radius: 6px }
+.outfit [data-new] { box-shadow: 0 0 0 2px var(--fill) } .outfit figcaption { grid-column: 1 / -1; font-size: 13px; line-height: 1.3; color: var(--soft); margin-top: 6px }
+.next { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px } .next li { display: flex; gap: 14px; align-items: center } .next .hang.small { flex-basis: 52px } .next .hang.small > svg { height: 58px } .next .bar { margin: 6px 0 4px } .next small { font-size: 14px; color: var(--soft) }
+
+.stage { position: relative; display: grid; place-items: center; height: min(66vh, 620px); background: var(--card); border-radius: 16px; overflow: hidden; margin-bottom: 14px; color: var(--soft) }
+.stage > img, .stage > video { width: 100%; height: 100%; object-fit: contain }
+.stack { position: relative; width: min(64%, 240px); aspect-ratio: 100 / 215 } .stack span { position: absolute; left: 0; right: 0 } .stack svg { width: 100%; display: block } .stack .photo { width: 60%; margin: auto; display: block; border-radius: 8px }
+.stack [data-slot=bottom] { top: 38%; left: 10%; right: 10%; z-index: 1 } .stack [data-slot=top] { top: 0; z-index: 2 } .stack [data-slot=mid] { top: -1%; z-index: 3 } .stack [data-slot=outer] { top: -2%; z-index: 4; left: -4%; right: -4% } .stack [data-slot=shoes] { bottom: -4%; left: 30%; right: 30%; z-index: 5 }
+.busy { position: absolute; inset: auto 12px 12px; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 10px }
+.person { margin: 0 0 12px; flex: 0 0 96px } .person img { width: 96px; height: 150px; object-fit: cover; border-radius: 8px; display: block } .person button { width: 100%; padding: 0; font-size: 14px }
+
+label { display: grid; gap: 4px; font-size: 14px; color: var(--soft) } .inline { display: flex; align-items: center; gap: 8px }
+input:not([type=range]), select { min-height: 44px; width: 100%; padding: 0 10px; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px } input[type=color] { padding: 4px }
+.slide { grid-template-columns: 74px minmax(0, 1fr) 20px; align-items: center; min-height: 44px; color: var(--ink); font-size: 16px } input[type=range] { accent-color: var(--fill); width: 100% }
+dialog { width: min(100%, 560px); max-width: 100%; max-height: 92dvh; margin: auto auto 0; border: 0; border-radius: 18px 18px 0 0; padding: 20px 16px max(20px, env(safe-area-inset-bottom)); background: var(--bg); color: var(--ink) } dialog::backdrop { background: rgb(20 20 19 / .5) }
+form { display: grid; gap: 16px } .form-top { display: flex; gap: 14px } .form-top .grow { display: grid; gap: 10px } fieldset { border: 0; margin: 0; padding: 0 } legend { font-size: 14px; color: var(--soft); padding: 0 0 6px }
+.chips { display: flex; flex-wrap: wrap; gap: 6px } .chips button { padding: 0 13px } .chips [aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink) } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+nav { position: fixed; inset: auto 0 0; z-index: 9; display: flex; justify-content: center; background: var(--bg); border-top: 1px solid var(--line); padding: 4px 8px max(6px, env(safe-area-inset-bottom)) }
+nav button { flex: 0 1 150px; border: 0; padding: 0 4px; font-size: 15px; color: var(--soft); border-radius: 0 } nav [aria-current] { color: var(--ink); font-weight: 600; box-shadow: inset 0 3px var(--fill) }

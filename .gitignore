@@ -1,0 +1,10 @@
+node_modules
+dist
+.env*
+# Personal photos and exports never enter the repo
+/photos
+*.jpg
+*.jpeg
+*.heic
+*.webp
+wardrobe-backup*.json

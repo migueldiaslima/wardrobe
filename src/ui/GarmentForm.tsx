@@ -1,0 +1,50 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Garment, Occasion, Season } from '../types'
+import { OCCASIONS, SEASONS } from '../engine/engine'
+import { Pic, cap } from './parts'
+
+const SLOTS: [Garment['slot'], string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
+const LEVELS: [number, string][] = [[1, 'Gym'], [2, 'Relaxed'], [2.5, 'Relaxed plus'], [3, 'Smart casual'], [3.5, 'Smart casual plus'], [4, 'Smart'], [5, 'Formal']]
+
+export function GarmentForm({ value, note, onSave, onDelete, onClose }: {
+  value: Garment; note?: string; onSave: (g: Garment) => void; onDelete?: () => void; onClose: () => void
+}) {
+  const [g, setG] = useState(value)
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { ref.current?.showModal() }, [])
+  const up = (p: Partial<Garment>) => setG({ ...g, ...p })
+  const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
+  const ok = g.name.trim() && g.occasions.length && g.seasons.length
+  return (
+    <dialog ref={ref} onClose={onClose} aria-label={g.name || 'New piece'}>
+      <form onSubmit={e => { e.preventDefault(); if (ok) onSave({ ...g, name: g.name.trim(), kind: g.kind.trim().toLowerCase() || 'garment' }) }}>
+        <div className="form-top"><div className="hang"><Pic g={g} /></div>
+          <div className="grow">
+            <label>Name<input id="g-name" value={g.name} onChange={e => up({ name: e.target.value })} required /></label>
+            <label>Type<input id="g-kind" value={g.kind} placeholder="crew sweater" onChange={e => up({ kind: e.target.value })} /></label>
+          </div>
+        </div>
+        {note && <p className="note">{note}</p>}
+        <fieldset><legend>Where it goes</legend><div className="chips">{SLOTS.map(([v, l]) =>
+          <button type="button" key={v} aria-pressed={g.slot === v} onClick={() => up({ slot: v })}>{l}</button>)}</div></fieldset>
+        <div className="two">
+          <label>Colour<input id="g-color" type="color" value={g.color} onChange={e => up({ color: e.target.value })} /></label>
+          <label>Pattern<select id="g-pattern" value={g.pattern} onChange={e => up({ pattern: e.target.value as Garment['pattern'] })}>
+            <option value="solid">Solid</option><option value="subtle">Subtle</option><option value="bold">Bold</option></select></label>
+          <label>Dress level<select id="g-level" value={g.formality} onChange={e => up({ formality: +e.target.value })}>
+            {(LEVELS.some(l => l[0] === g.formality) ? LEVELS : [...LEVELS, [g.formality, String(g.formality)] as [number, string]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label>Fit<select id="g-fit" value={g.fit ?? 'regular'} onChange={e => up({ fit: e.target.value as Garment['fit'] })}>
+            <option value="slim">Slim</option><option value="regular">Regular</option><option value="loose">Loose</option></select></label>
+        </div>
+        <fieldset><legend>Wear it for</legend><div className="chips">{OCCASIONS.map((o: Occasion) =>
+          <button type="button" key={o} aria-pressed={g.occasions.includes(o)} onClick={() => up({ occasions: flip(g.occasions, o) })}>{cap(o)}</button>)}</div></fieldset>
+        <fieldset><legend>Weather</legend><div className="chips">{SEASONS.map((s: Season) =>
+          <button type="button" key={s} aria-pressed={g.seasons.includes(s)} onClick={() => up({ seasons: flip(g.seasons, s) })}>{cap(s)}</button>)}</div></fieldset>
+        <label>Price, optional<input id="g-price" type="number" inputMode="decimal" min="0" step="0.01" value={g.price ?? ''} onChange={e => up({ price: e.target.value ? +e.target.value : undefined })} /></label>
+        <div className="row"><button className="main" disabled={!ok}>Save</button>
+          <button type="button" onClick={() => ref.current?.close()}>Cancel</button>
+          {onDelete && <button type="button" className="danger" onClick={onDelete}>Remove</button>}</div>
+      </form>
+    </dialog>
+  )
+}

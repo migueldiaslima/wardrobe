@@ -1,0 +1,34 @@
+# Wardrobe: rules for every agent
+
+Read this first, then your own brief in `briefs/`.
+
+## Goal
+Answer one question in a shop, on a phone, in under a minute: is this piece worth buying for the wardrobe I already own, and how would it look on me?
+
+## Architecture
+Static web app, no server. React, TypeScript, Vite. Data and photos stay in the browser (IndexedDB). The browser calls the Gemini API directly with the user's own key.
+
+| Folder | Job | Owner |
+| --- | --- | --- |
+| `src/types.ts` | Shared contract | Orchestrator only |
+| `src/engine/` | Outfits, coverage score, purchase verdict, suggestions | A Engine |
+| `src/tryon/`, `src/gemini/`, `src/ui/TryOn.tsx` | Try-on stills, turning clip, Google client | B Try-on |
+| `src/ui/` (rest), `src/store/`, `public/` | Screens, storage, backup | C App |
+| `src/vision/`, `tools/` | Photo to garment data, cutouts | G1 Intake |
+| `tests/e2e/`, `docs/QA.md` | Browser testing | G2 Tester |
+
+## Rules
+1. Edit only files you own. To change anything else, write the request in your pull request text.
+2. One branch per brief, named after it (`a-engine`, `g1-intake`). Small pull requests into `main`, at least one before each gate.
+3. `npm run check` and `npm run build` pass before you push.
+4. No new dependency without asking the orchestrator.
+5. Never commit photos, API keys or wardrobe backups. This repo is public.
+6. Model ids live only in `src/gemini/client.ts`.
+7. Interface text is short and plain. No em dashes anywhere, in text, code or docs.
+8. Stuck for more than 10 minutes: push what works, describe the blocker in the pull request, move to the next item.
+
+## Scoring model
+- An outfit is top + bottom + shoes, plus one layer in cold weather. Every pair must score at least 0.45 on colour, dress level and pattern.
+- Outfits are weighted by how different they are from each other, so a duplicate adds almost nothing.
+- Coverage per occasion and season saturates at two weeks without a repeat.
+- A purchase is judged by the coverage points it adds, compared with the best generic purchase available.
