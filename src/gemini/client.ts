@@ -19,11 +19,12 @@ export async function post(path: string, key: string, body: unknown): Promise<an
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify(body),
-  })
+  }).catch(() => { throw new GeminiError('Could not reach Google. Check your connection and try again.') })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const msg = data?.error?.message ?? res.statusText
     if (res.status === 429) throw new GeminiError('Google says the quota or credit is used up. ' + msg, res.status)
+    if ([401, 403].includes(res.status) || /api key/i.test(msg)) throw new GeminiError('Google did not accept the API key. Check it in Settings.', res.status)
     throw new GeminiError(`Google returned ${res.status}. ${msg}`, res.status)
   }
   return data

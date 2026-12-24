@@ -36,7 +36,7 @@ const ROWS: Row[] = [
 export const ARCHETYPES: Garment[] = ROWS.flatMap(([kind, slot, formality, occasions, seasons, colors]) =>
   Object.entries(colors).map(([label, color]) => ({
     id: `arch:${kind}:${label}`,
-    name: kind.startsWith(label) ? kind : `${label} ${kind}`,
+    name: kind === 't-shirt' ? `${label} t-shirt, dense cotton` : kind.startsWith(label) ? kind : `${label} ${kind}`,
     slot, kind, color, pattern: 'solid' as const, formality, occasions, seasons,
     status: 'candidate' as const, createdAt: 0,
   })),

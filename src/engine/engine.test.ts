@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_WEIGHTS as W, DEMO, DEMO_CANDIDATES } from './demo'
 import { ARCHETYPES } from './archetypes'
-import { effectiveCount, evaluatePurchase, outfitsFor, rankOwned, scoreWardrobe, similarity, suggest } from './engine'
+import { TUNING, evaluatePurchase, outfitsFor, rankOwned, scoreWardrobe, similarity, suggest } from './engine'
+import type { Garment, Occasion, Outfit, Season } from '../types'
 import { colorMatch, isNeutral } from './color'
+
+/** The plain pair by pair definition. The engine must give the same number, only faster. */
+function slowCount(outfits: Outfit[], season: Season): number {
+  const alike = (a: Outfit, b: Outfit) => a.items.reduce((z, g, k) =>
+    z * (1 - TUNING.visibility[season][g.slot] * (1 - similarity(g, b.items[k]))), 1)
+  return outfits.reduce((s, o) => s + o.quality / outfits.reduce((c, x) => c + alike(o, x), 0), 0)
+}
+const count = (items: Garment[], occasion: Occasion, season: Season) =>
+  scoreWardrobe(items, W).contexts.find(c => c.occasion === occasion && c.season === season)!.effective
 
 const [chinos, tee, floral] = DEMO_CANDIDATES
 
@@ -25,7 +35,7 @@ describe('outfits', () => {
     const clone = { ...base[0], id: 'clone' }
     const a = outfitsFor(base, 'casual', 'warm'), b = outfitsFor([...base, clone], 'casual', 'warm')
     expect(b.length).toBeGreaterThan(a.length)
-    expect(Math.abs(effectiveCount(b) / effectiveCount(a) - 1)).toBeLessThan(0.03)
+    expect(Math.abs(count([...base, clone], 'casual', 'warm') / count(base, 'casual', 'warm') - 1)).toBeLessThan(0.03)
   })
 })
 
@@ -56,4 +66,28 @@ describe('purchases', () => {
     expect(rankOwned(DEMO, W).slice(0, 3).map(r => r.garment.kind)).toContain('t-shirt')
   })
   it('similarity is 0 across slots', () => expect(similarity(DEMO[0], DEMO[9])).toBe(0))
+})
+
+describe('model', () => {
+  const big = [...DEMO, ...ARCHETYPES.slice(0, 28).map((a, i): Garment => ({ ...a, id: `own-${i}`, status: 'owned' }))]
+  it('matches the pair by pair definition', () => {
+    for (const season of ['warm', 'cold'] as const) for (const o of ['work', 'casual'] as const)
+      expect(count(DEMO, o, season)).toBeCloseTo(slowCount(outfitsFor(DEMO, o, season), season), 8)
+  })
+  it('stays fast with 40 pieces', () => {
+    expect(big).toHaveLength(40)
+    const t = performance.now()
+    suggest(big, W); evaluatePurchase(big, chinos, W); rankOwned(big, W)
+    const ms = performance.now() - t
+    console.log(`40 pieces: ${Math.round(ms)} ms`)
+    expect(ms).toBeLessThan(600)
+  })
+  it('counts a thin t-shirt less than a dense one at work, and the same elsewhere', () => {
+    const olive = { ...tee, id: 'o', color: '#5d6146' }, thin = { ...olive, id: 't', thin: true }
+    expect(count([...DEMO, thin], 'work', 'warm')).toBeLessThan(count([...DEMO, olive], 'work', 'warm'))
+    expect(count([...DEMO, thin], 'casual', 'warm') / count([...DEMO, olive], 'casual', 'warm')).toBeCloseTo(1, 1)
+  })
+  it('never shows coverage going down', () => {
+    for (const c of [tee, floral, ...ARCHETYPES]) { const r = evaluatePurchase(DEMO, c, W); expect(r.after.total).toBeGreaterThanOrEqual(r.before.total) }
+  })
 })

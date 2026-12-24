@@ -11,14 +11,15 @@ import { Compare, VERDICT } from './Compare'
 import { GarmentForm } from './GarmentForm'
 import { Outfits } from './Outfits'
 import { TryOn } from './TryOn'
-import { Bar, OutfitCard, Pic, cap, useBlobUrl } from './parts'
+import { Bar, OutfitCard, Pic, SureButton, cap, useBlobUrl } from './parts'
 
 const PREVIEW = import.meta.env.VITE_PREVIEW === '1'
 const isSample = (g: Garment) => g.id.startsWith('demo-')
 const RAILS: [Slot, string][] = [['top', 'Tops'], ['mid', 'Layers'], ['outer', 'Coats'], ['bottom', 'Bottoms'], ['shoes', 'Shoes']]
 const TABS = ['Wardrobe', 'Outfits', 'Shop', 'Try on', 'Settings'] as const
 type Tab = (typeof TABS)[number]
-type Draft = { g: Garment; note?: string; isNew: boolean }
+/** discard: closing the form drops the piece, used when a shop photo could not be read */
+type Draft = { g: Garment; note?: string; isNew: boolean; discard?: boolean }
 
 // Offline use and screenshots shared to the app
 if (!PREVIEW && import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(() => {})
@@ -133,7 +134,7 @@ export function App() {
       // In the shop the verdict comes first. Only an unreadable photo needs the form.
       const last = added[added.length - 1]
       setPicked(last.id)
-      if (notes[last.id]) setDraft({ g: last, note: notes[last.id], isNew: false })
+      if (notes[last.id]) setDraft({ g: last, note: notes[last.id], isNew: false, discard: true })
     }
   }
 
@@ -149,7 +150,7 @@ export function App() {
     <>
       <main>
         {PREVIEW && <p className="note strip">Preview with a sample wardrobe. Photo reading and try-on run only in the hosted app.</p>}
-        {!PREVIEW && isDemo && <p className="note strip">Sample wardrobe. Your first photo replaces it.</p>}
+        {!PREVIEW && isDemo && <p className="note strip">Sample wardrobe. Your first piece replaces it.</p>}
         {!persistent && !PREVIEW && <p className="note strip">This browser blocks storage. Nothing will be kept after you close it.</p>}
         {asking && <div className="panel ask">
           <h2>What is this picture?</h2>
@@ -171,8 +172,9 @@ export function App() {
         {tab === 'Settings' && <SettingsView settings={settings} save={saveSettings} garments={all}
           restored={r => { show(r.garments); setSettings(r.settings) }} clearAll={() => save([])} />}
       </main>
-      <nav>{TABS.map(t => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => { setTab(t); scrollTo(0, 0) }}>{t}</button>)}</nav>
-      {draft && <GarmentForm key={draft.g.id} value={draft.g} note={draft.note} onClose={() => setDraft(undefined)}
+      <nav>{TABS.map(t => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => { setTab(t); setError(''); scrollTo(0, 0) }}>{t}</button>)}</nav>
+      {draft && <GarmentForm key={draft.g.id} value={draft.g} note={draft.note} closeLabel={draft.discard ? 'Discard' : undefined}
+        onClose={() => (draft.discard ? remove(draft.g) : setDraft(undefined))}
         onSave={g => {
           const base = draft.isNew && g.status === 'owned' && !PREVIEW ? all.filter(x => !isSample(x)) : all
           save(base.some(x => x.id === g.id) ? base.map(x => (x.id === g.id ? g : x)) : [...base, g])
@@ -223,7 +225,7 @@ function Wardrobe({ owned, settings, onPhotos, onOpen, onNew }: {
       {score.contexts.map(c => <div className="cov" key={c.occasion + c.season}>
         <span>{cap(c.occasion)}, {c.season}</span><Bar value={c.coverage} label={`${c.occasion} ${c.season}`} /><span>{Math.round(c.coverage * 100)}</span></div>)}
     </section>
-    {idle.length > 0 && <section className="panel"><h2>Adds almost nothing</h2>
+    {score.total > 0 && idle.length > 0 && <section className="panel"><h2>Adds almost nothing</h2>
       <p>Remove any one of these and your coverage stays the same.</p>
       <div className="scroller">{idle.map(({ garment: g }) => <button key={g.id} className="hang" onClick={() => onOpen(g)}><Pic g={g} /><span>{g.name}</span></button>)}</div>
     </section>}
@@ -262,16 +264,17 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
       <dl>
         <div><dt>New outfits</dt><dd>{r.newOutfits.length}</dd></div>
         <div><dt>Coverage</dt><dd>{Math.round(r.before.total)} to {Math.round(r.after.total)}</dd></div>
-        <div><dt>Price per outfit</dt><dd>{r.costPerOutfit ? r.costPerOutfit.toFixed(2) : 'No price'}</dd></div>
+        <div><dt>Per outfit</dt><dd>{r.costPerOutfit ? r.costPerOutfit.toFixed(2) : 'No price'}</dd></div>
       </dl>
       <div className="cov wide"><span>Against your best possible purchase</span><Bar value={r.efficiency} label="Efficiency" /><span>{Math.round(Math.min(1, r.efficiency) * 100)}%</span></div>
       {r.newOutfits.length > 0 && <><h3>Outfits it creates</h3>
         <div className="scroller">{r.newOutfits.slice(0, 12).map(o => <OutfitCard key={o.items.map(g => g.id).join()} o={o} mark={c.id} />)}</div></>}
       <div className="row">
         <button className="main" onClick={() => onTry(r.newOutfits[0]?.items.map(g => g.id) ?? [c.id])}>Try it on</button>
-        <button onClick={() => onBought(c)}>I bought it</button><button onClick={() => onEdit(c)}>Edit</button><button className="danger" onClick={() => onDrop(c)}>Remove</button>
+        <button onClick={() => onBought(c)}>I bought it</button><button onClick={() => onEdit(c)}>Edit</button><SureButton key={c.id} onSure={() => onDrop(c)}>Remove</SureButton>
       </div>
     </section>}
+    {!next.length && !r && <p className="note">Add a few tops, bottoms and shoes in Wardrobe first. Then this page tells you what is worth buying.</p>}
     {next.length > 0 && <section className="panel"><h2>What to look for</h2>
       <p>The purchases that would add the most to what you own today.</p>
       <ol className="next">{next.map(s => <li key={s.label}><span className="hang small"><Pic g={s.candidate} /></span>
@@ -289,13 +292,14 @@ function SettingsView({ settings, save, garments, restored, clearAll }: {
   settings: Settings; save: (s: Settings) => void; garments: Garment[]; restored: (r: { garments: Garment[]; settings: Settings }) => void; clearAll: () => void
 }) {
   const [msg, setMsg] = useState('')
-  const [sure, setSure] = useState(false)
+  const [photoMsg, setPhotoMsg] = useState('')
   const file = useRef<HTMLInputElement>(null)
   async function addPerson(f: FileList | null) {
+    setPhotoMsg('')
     try {
       const ids = await Promise.all([...(f ?? [])].map(async x => store.saveBlob(await shrink(x, 1600))))
       save({ ...settings, personImageIds: [...settings.personImageIds, ...ids].slice(0, 4) })
-    } catch (e) { setMsg((e as Error).message) }
+    } catch (e) { setPhotoMsg((e as Error).message) }
   }
   async function backup() {
     const url = URL.createObjectURL(await exportBackup(garments, settings))
@@ -307,7 +311,7 @@ function SettingsView({ settings, save, garments, restored, clearAll }: {
     {!PREVIEW && <>
     <section className="panel"><h2>Backup</h2><p>One file with every piece and photo. Clearing browser data deletes the wardrobe, so keep a copy.</p>
       <div className="row"><button className="main" onClick={backup}>Save backup</button><button onClick={() => file.current?.click()}>Restore</button>
-        <button className="danger" onClick={() => { if (sure) { clearAll(); setMsg('Wardrobe emptied.') } setSure(!sure) }}>{sure ? 'Tap again to empty it' : 'Empty wardrobe'}</button></div>
+        <SureButton sure="Tap again to empty it" onSure={() => { clearAll(); setMsg('Wardrobe emptied.') }}>Empty wardrobe</SureButton></div>
       <input ref={file} hidden type="file" accept="application/json,.json" onChange={async e => {
         const f = e.target.files?.[0]; e.target.value = ''
         if (f) try { restored(await importBackup(f, settings.geminiKey)); setMsg('Backup restored.') } catch (err) { setMsg((err as Error).message) }
@@ -317,10 +321,12 @@ function SettingsView({ settings, save, garments, restored, clearAll }: {
     <section className="panel"><h2>Photos of you</h2><p>Full body from the front first, then three-quarter, then face. They leave this phone only when you send them for a try-on.</p>
       <div className="scroller">{settings.personImageIds.map(id => <Person key={id} id={id} onRemove={() => { store.removeBlob(id); save({ ...settings, personImageIds: settings.personImageIds.filter(x => x !== id) }) }} />)}</div>
       <PhotoButton main multiple onPhotos={addPerson}>Add photos of me</PhotoButton>
+      {photoMsg && <p className="note bad" role="alert">{photoMsg}</p>}
     </section>
     <section className="panel"><h2>Gemini API key</h2><p>Reads your clothes photos. A key from a project without billing is free and cannot be charged. It stays in this browser and is left out of backups.</p>
       <label>Key<input id="api-key" type="password" autoComplete="off" value={settings.geminiKey} onChange={e => save({ ...settings, geminiKey: e.target.value.trim() })} /></label>
       <label className="check"><input id="allow-paid" type="checkbox" checked={!!settings.allowPaid} onChange={e => save({ ...settings, allowPaid: e.target.checked })} />Allow paid try-on through the API</label>
+      {settings.allowPaid && !settings.geminiKey && <p className="note">Paid try-on needs a key above, from a project with billing.</p>}
     </section></>}
     <section className="panel"><h2>Your week</h2><p>Days per week. This decides which purchases count most.</p>
       {OCCASIONS.map(o => <label className="slide" key={o}><span>{cap(o)}</span>

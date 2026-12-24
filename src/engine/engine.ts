@@ -14,25 +14,43 @@ export const TUNING = {
   /** Enough variety = this many weeks without repeating an outfit */
   weeksNoRepeat: 2,
   /** How much each slot changes the look of an outfit, 0 to 1 */
-  visibility: { top: 0.9, mid: 0.6, outer: 0.6, bottom: 0.7, shoes: 0.4 } as Record<Slot, number>,
+  visibility: {
+    warm: { top: 0.9, mid: 0, outer: 0, bottom: 0.7, shoes: 0.4 },
+    // The layer comes off indoors, so both pieces are seen about equally
+    cold: { top: 0.75, mid: 0.75, outer: 0.75, bottom: 0.7, shoes: 0.4 },
+  } as Record<Season, Record<Slot, number>>,
+  /** What a thin t-shirt is worth at work, next to a dense one */
+  thinAtWork: 0.4,
   buyAt: 0.6,
   maybeAt: 0.3,
 }
 
 const overlap = <T,>(a: T[], b: T[]) => a.some(x => b.includes(x))
 
+/** Garments are never changed in place, so a result per pair can be kept. */
+function remember(f: (a: Garment, b: Garment) => number) {
+  const known = new WeakMap<Garment, WeakMap<Garment, number>>()
+  return (a: Garment, b: Garment): number => {
+    let row = known.get(a)
+    if (!row) known.set(a, (row = new WeakMap()))
+    let v = row.get(b)
+    if (v === undefined) row.set(b, (v = f(a, b)))
+    return v
+  }
+}
+
 /** 0 to 1. Do these two pieces work in the same outfit? */
-export function pairScore(a: Garment, b: Garment): number {
+export const pairScore = remember((a: Garment, b: Garment): number => {
   if (!overlap(a.occasions, b.occasions) || !overlap(a.seasons, b.seasons)) return 0
   const d = Math.abs(a.formality - b.formality)
   const formal = d <= 1 ? 1 : d <= 2 ? 0.65 : 0.2
   const pats = [a.pattern, b.pattern]
   const pattern = pats.every(p => p === 'bold') ? 0.35 : pats.includes('bold') && pats.includes('subtle') ? 0.7 : 1
   return formal * pattern * colorMatch(a.color, b.color)
-}
+})
 
 /** 0 to 1. Would one replace the other? Different slots never do. */
-export function similarity(a: Garment, b: Garment): number {
+export const similarity = remember((a: Garment, b: Garment): number => {
   if (a.slot !== b.slot) return 0
   if (a.id === b.id) return 1
   const color = Math.exp(-((deltaE(a.color, b.color) / 22) ** 2))
@@ -40,35 +58,52 @@ export function similarity(a: Garment, b: Garment): number {
   const kind = a.kind.toLowerCase() === b.kind.toLowerCase() ? 1 : 0.65
   const pattern = a.pattern === b.pattern ? 1 : 0.7
   const season = overlap(a.seasons, b.seasons) ? 1 : 0.3
-  return color * formal * kind * pattern * season
-}
+  const fabric = !a.thin === !b.thin ? 1 : 0.7
+  return color * formal * kind * pattern * season * fabric
+})
 
-/** Warm: top + bottom + shoes. Cold: the same plus one layer (mid or outer). */
-export function outfitsFor(items: Garment[], occasion: Occasion, season: Season): Outfit[] {
+interface Grid { axes: (Garment | null)[][]; quality: Float64Array; count: number }
+
+/**
+ * Quality of every combination, 0 where it does not work.
+ * Warm: top + bottom + shoes. Cold: the same plus one layer (mid or outer).
+ */
+function grid(items: Garment[], occasion: Occasion, season: Season): Grid {
   const pool = items.filter(g => g.occasions.includes(occasion) && g.seasons.includes(season))
   const by = (s: Slot) => pool.filter(g => g.slot === s)
-  const memo = new Map<string, number>()
-  const pair = (a: Garment, b: Garment) => {
-    const k = a.id + '|' + b.id
-    let v = memo.get(k)
-    if (v === undefined) memo.set(k, (v = pairScore(a, b)))
-    return v
-  }
+  const tops = by('top'), bottoms = by('bottom'), shoes = by('shoes')
   const layers: (Garment | null)[] = season === 'cold' ? [...by('mid'), ...by('outer')] : [null]
-  const out: Outfit[] = []
-  for (const t of by('top')) for (const b of by('bottom')) {
-    const tb = pair(t, b)
-    if (tb < TUNING.minPair) continue
-    for (const s of by('shoes')) {
-      const ts = pair(t, s), bs = pair(b, s)
-      if (ts < TUNING.minPair || bs < TUNING.minPair) continue
-      for (const l of layers) {
-        if (!l) { out.push({ items: [t, b, s], quality: Math.cbrt(tb * ts * bs) }); continue }
-        const lt = pair(l, t), lb = pair(l, b), ls = pair(l, s)
-        if (Math.min(lt, lb, ls) < TUNING.minPair) continue
-        out.push({ items: [t, l, b, s], quality: (tb * ts * bs * lt * lb * ls) ** (1 / 6) })
+  const quality = new Float64Array(tops.length * layers.length * bottoms.length * shoes.length)
+  const ok = (v: number) => v >= TUNING.minPair
+  let at = 0, count = 0
+  for (const t of tops) {
+    const fabric = t.thin && occasion === 'work' ? TUNING.thinAtWork : 1
+    for (const l of layers) {
+      const lt = l ? pairScore(l, t) : 1
+      for (const b of bottoms) {
+        const tb = pairScore(t, b), lb = l ? pairScore(l, b) : 1
+        const fine = ok(lt) && ok(tb) && ok(lb)
+        for (const s of shoes) {
+          const i = at++
+          if (!fine) continue
+          const ts = pairScore(t, s), bs = pairScore(b, s), ls = l ? pairScore(l, s) : 1
+          if (!ok(ts) || !ok(bs) || !ok(ls)) continue
+          quality[i] = fabric * (tb * ts * bs * lt * lb * ls) ** (l ? 1 / 6 : 1 / 3)
+          count++
+        }
       }
     }
+  }
+  return { axes: [tops, layers, bottoms, shoes], quality, count }
+}
+
+export function outfitsFor(items: Garment[], occasion: Occasion, season: Season): Outfit[] {
+  const { axes: [tops, layers, bottoms, shoes], quality } = grid(items, occasion, season)
+  const out: Outfit[] = []
+  let i = 0
+  for (const t of tops) for (const l of layers) for (const b of bottoms) for (const s of shoes) {
+    const q = quality[i++]
+    if (q) out.push({ items: [t, l, b, s].filter((g): g is Garment => !!g), quality: q })
   }
   return out
 }
@@ -76,53 +111,51 @@ export function outfitsFor(items: Garment[], occasion: Occasion, season: Season)
 /**
  * Number of genuinely different outfits.
  * Each outfit counts as quality / (how crowded its neighbourhood is), so a second
- * black t-shirt adds combinations but almost no variety.
+ * black t-shirt adds combinations but almost no variety. How alike two outfits are is a
+ * product over the slots, so the crowding is summed one slot at a time, not pair by pair.
  */
-export function effectiveCount(outfits: Outfit[]): number {
-  const n = outfits.length
-  if (!n) return 0
-  const items = [...new Map(outfits.flatMap(o => o.items).map(g => [g.id, g])).values()]
-  const idx = new Map(items.map((g, i) => [g.id, i]))
-  const m = items.length
-  const keep = new Float64Array(m * m)
-  for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
-    const v = TUNING.visibility[items[i].slot]
-    keep[i * m + j] = 1 - v * (1 - similarity(items[i], items[j]))
-  }
-  const len = outfits[0].items.length
-  const rows = new Int32Array(n * len)
-  outfits.forEach((o, i) => o.items.forEach((g, k) => { rows[i * len + k] = idx.get(g.id)! }))
-  const crowd = new Float64Array(n).fill(1)
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    let z = 1
-    for (let k = 0; k < len; k++) z *= keep[rows[i * len + k] * m + rows[j * len + k]]
-    crowd[i] += z
-    crowd[j] += z
+function effective({ axes, quality, count }: Grid, season: Season): number {
+  if (!count) return 0
+  let crowd = Float64Array.from(quality, q => (q ? 1 : 0))
+  let stride = crowd.length
+  for (const axis of axes) {
+    const n = axis.length, block = stride
+    stride /= n
+    if (n === 1) continue
+    const seen = TUNING.visibility[season]
+    const keep = axis.map(a => axis.map(b => 1 - seen[a!.slot] * (1 - similarity(a!, b!))))
+    const next = new Float64Array(crowd.length)
+    for (let start = 0; start < crowd.length; start += block) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const k = keep[i][j], to = start + i * stride, from = start + j * stride
+      for (let r = 0; r < stride; r++) next[to + r] += k * crowd[from + r]
+    }
+    crowd = next
   }
   let sum = 0
-  for (let i = 0; i < n; i++) sum += outfits[i].quality / crowd[i]
+  for (let i = 0; i < quality.length; i++) if (quality[i]) sum += quality[i] / crowd[i]
   return sum
 }
 
+function contextScores(items: Garment[], weights: Weights): ContextScore[] {
+  return OCCASIONS.filter(o => weights[o]).flatMap(occasion => SEASONS.map(season => {
+    const g = grid(items, occasion, season)
+    const eff = effective(g, season)
+    // Reaches 0.8 when there are exactly enough different outfits
+    const coverage = 1 - Math.exp((-1.61 * eff) / (weights[occasion] * TUNING.weeksNoRepeat))
+    return { occasion, season, count: g.count, effective: eff, coverage }
+  }))
+}
+
+function totalOf(contexts: ContextScore[], weights: Weights): number {
+  const days = OCCASIONS.reduce((s, o) => s + weights[o], 0) || 1
+  return (100 * contexts.reduce((s, c) => s + c.coverage * weights[c.occasion], 0)) / days / SEASONS.length
+}
+
 export function scoreWardrobe(items: Garment[], weights: Weights): WardrobeScore {
-  const totalDays = OCCASIONS.reduce((s, o) => s + weights[o], 0) || 1
-  const contexts: ContextScore[] = []
+  const contexts = contextScores(items, weights)
   const seen = new Set<string>()
-  let total = 0
-  for (const occasion of OCCASIONS) {
-    if (!weights[occasion]) continue
-    const target = weights[occasion] * TUNING.weeksNoRepeat
-    for (const season of SEASONS) {
-      const list = outfitsFor(items, occasion, season)
-      list.forEach(o => seen.add(key(o)))
-      const effective = effectiveCount(list)
-      // Reaches 0.8 when there are exactly enough different outfits
-      const coverage = 1 - Math.exp((-1.61 * effective) / target)
-      contexts.push({ occasion, season, count: list.length, effective, coverage })
-      total += (coverage * weights[occasion]) / totalDays / SEASONS.length
-    }
-  }
-  return { total: total * 100, contexts, outfitCount: seen.size }
+  for (const c of contexts) if (c.count) outfitsFor(items, c.occasion, c.season).forEach(o => seen.add(key(o)))
+  return { total: totalOf(contexts, weights), contexts, outfitCount: seen.size }
 }
 
 const key = (o: Outfit) => o.items.map(g => g.id).sort().join('+')
@@ -135,36 +168,45 @@ function newOutfitsWith(owned: Garment[], c: Garment, weights: Weights): Outfit[
   return [...found.values()].sort((a, b) => b.quality - a.quality)
 }
 
-export function gainOf(owned: Garment[], c: Garment, weights: Weights, before = scoreWardrobe(owned, weights)): number {
-  return Math.max(0, scoreWardrobe([...owned, c], weights).total - before.total)
+interface Option { candidate: Garment; contexts: ContextScore[]; gain: number }
+const optionCache = new WeakMap<Garment[], { weights: string; options: Option[] }>()
+
+/** Every archetype scored against this wardrobe, best first. Shared by the verdict, Compare and the suggestions. */
+function options(owned: Garment[], weights: Weights): Option[] {
+  const w = JSON.stringify(weights), hit = optionCache.get(owned)
+  if (hit?.weights === w) return hit.options
+  const before = totalOf(contextScores(owned, weights), weights)
+  const list = ARCHETYPES.map(candidate => {
+    const contexts = contextScores([...owned, candidate], weights)
+    return { candidate, contexts, gain: Math.max(0, totalOf(contexts, weights) - before) }
+  }).sort((a, b) => b.gain - a.gain)
+  optionCache.set(owned, { weights: w, options: list })
+  return list
 }
 
-/** What to look for next: every archetype scored against this wardrobe. */
+/** What to look for next. */
 export function suggest(owned: Garment[], weights: Weights, limit = 6): Suggestion[] {
-  const before = scoreWardrobe(owned, weights)
-  const all = ARCHETYPES.map(candidate => {
-    const after = scoreWardrobe([...owned, candidate], weights)
-    return { candidate, after, gain: Math.max(0, after.total - before.total) }
-  }).sort((a, b) => b.gain - a.gain)
+  const before = contextScores(owned, weights)
+  const all = options(owned, weights)
   const picked: typeof all = []
   for (const s of all) {
     if (s.gain < 0.05 || picked.length >= limit) break
     // Keep the list varied: at most two colours of the same kind
     if (picked.filter(p => p.candidate.kind === s.candidate.kind).length < 2) picked.push(s)
   }
-  return picked.map(({ candidate, after, gain }) => ({
+  return picked.map(({ candidate, contexts, gain }) => ({
     label: candidate.name,
     candidate,
     gain,
     newOutfits: newOutfitsWith(owned, candidate, weights).length,
-    helps: biggestLift(before, after, weights),
+    helps: biggestLift(before, contexts, weights),
   }))
 }
 
-function biggestLift(before: WardrobeScore, after: WardrobeScore, weights: Weights): string {
-  let best = after.contexts[0], lift = -1
-  after.contexts.forEach((c, i) => {
-    const d = (c.coverage - before.contexts[i].coverage) * weights[c.occasion]
+function biggestLift(before: ContextScore[], after: ContextScore[], weights: Weights): string {
+  let best = after[0], lift = -1
+  after.forEach((c, i) => {
+    const d = (c.coverage - before[i].coverage) * weights[c.occasion]
     if (d > lift) { lift = d; best = c }
   })
   return best ? `${best.occasion}, ${best.season} weather` : ''
@@ -173,8 +215,10 @@ function biggestLift(before: WardrobeScore, after: WardrobeScore, weights: Weigh
 export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: Weights): PurchaseReport {
   const before = scoreWardrobe(owned, weights)
   const after = scoreWardrobe([...owned, candidate], weights)
-  const gain = Math.max(0, after.total - before.total)
-  const best = Math.max(0.01, ...ARCHETYPES.map(a => gainOf(owned, a, weights, before)))
+  // A near duplicate can shift the variety by a hair. Owning more never makes a wardrobe worse.
+  after.total = Math.max(after.total, before.total)
+  const gain = after.total - before.total
+  const best = Math.max(0.01, options(owned, weights)[0]?.gain ?? 0)
   const efficiency = gain / best
   const newOutfits = newOutfitsWith(owned, candidate, weights)
   const duplicates = owned
@@ -189,9 +233,12 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
     reasons.push(`Adds ${newOutfits.length} ${newOutfits.length === 1 ? 'outfit' : 'outfits'} and ${gain.toFixed(1)} points.`)
     reasons.push(gain < 0.5
       ? 'Those outfits look almost the same as ones you already have.'
-      : `Helps most with ${biggestLift(before, after, weights)}.`)
+      : `Helps most with ${biggestLift(before.contexts, after.contexts, weights)}.`)
   }
   if (duplicates.length) reasons.push(`Close to your ${duplicates[0].garment.name}.`)
+  if (candidate.slot === 'top' && /t-shirt|tee\b/.test(candidate.kind) && weights.work) reasons.push(candidate.thin
+    ? 'Thin fabric, so it counts for less at work.'
+    : 'Feel the fabric first: a thin one is worth less at work.')
   return {
     candidate, verdict, before, after, gain, efficiency, newOutfits, duplicates, reasons,
     costPerOutfit: candidate.price && newOutfits.length ? candidate.price / newOutfits.length : undefined,
@@ -200,8 +247,9 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
 
 /** Points lost if the piece left the wardrobe. Lowest first = least useful. */
 export function rankOwned(owned: Garment[], weights: Weights): { garment: Garment; value: number }[] {
-  const full = scoreWardrobe(owned, weights).total
+  const total = (items: Garment[]) => totalOf(contextScores(items, weights), weights)
+  const full = total(owned)
   return owned
-    .map(garment => ({ garment, value: Math.max(0, full - scoreWardrobe(owned.filter(g => g.id !== garment.id), weights).total) }))
+    .map(garment => ({ garment, value: Math.max(0, full - total(owned.filter(g => g.id !== garment.id))) }))
     .sort((a, b) => a.value - b.value)
 }

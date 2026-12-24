@@ -1,9 +1,10 @@
-export type PhotoIssue = 'blurry' | 'cutoff' | 'multiple'
+export type PhotoIssue = 'blurry' | 'cutoff' | 'multiple' | 'none'
 
 export const PHOTO_INSTRUCTIONS: Record<PhotoIssue, string> = {
   blurry: 'Photo is blurry. Hold steady and take it again in good light.',
   cutoff: 'Part of the piece is cut off. Step back so the whole item fits in frame.',
   multiple: 'Several pieces are in this photo. Photograph one piece at a time.',
+  none: 'This does not look like a piece of clothing. Try another photo.',
 }
 
 export function instructionForIssue(issue: PhotoIssue): string {

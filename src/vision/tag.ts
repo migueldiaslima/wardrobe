@@ -43,7 +43,7 @@ export const TAG_SCHEMA = {
     seasons: { type: 'ARRAY', items: en('warm', 'cold') },
     price: { type: 'NUMBER' },
     box_2d: { type: 'ARRAY', items: { type: 'INTEGER' } },
-    photo_issue: en('ok', 'blurry', 'cutoff', 'multiple'),
+    photo_issue: en('ok', 'blurry', 'cutoff', 'multiple', 'none'),
   },
 }
 
@@ -81,6 +81,7 @@ seasons:
 price: only if a price tag or store listing price for the main product is visible. Return the current selling price as a plain number without currency symbol. If there is a crossed-out original price and a lower sale price, return the lower sale price. Ignore shipping fees and prices on recommended items.
 box_2d: [ymin, xmin, ymax, xmax] integers from 0 to 1000 tightly enclosing ONLY the target garment (exclude web page chrome, text, price labels, thumbnails, and other garments worn by a model).
 photo_issue:
+- "none": no garment or shoe is the subject of the photo (a room, a landscape, food, a document).
 - "ok": the target garment is reasonably sharp, complete, and clearly identifiable (including a shop listing or model shot where one single product is clearly the item being sold).
 - "blurry": too blurred or out of focus to see fabric colour, pattern, or shape clearly.
 - "cutoff": a substantial part of the target garment is cut off outside the image edge.
@@ -202,7 +203,7 @@ export function clean(t: any): Tags {
   const cropBox = parseCropBox(src.box_2d, src.cropBox)
   const rawIssue = src.photo_issue ?? src.issue
   const issue: PhotoIssue | undefined =
-    rawIssue === 'blurry' || rawIssue === 'cutoff' || rawIssue === 'multiple' ? rawIssue : undefined
+    rawIssue === 'blurry' || rawIssue === 'cutoff' || rawIssue === 'multiple' || rawIssue === 'none' ? rawIssue : undefined
   const kind = String(src.kind || 'garment').trim().toLowerCase().slice(0, 40) || 'garment'
   // The model sometimes names a sweatshirt correctly and still files it as a top
   const layer = /sweat ?shirt|hoodie|hooded|sweater|jumper|pullover|cardigan|fleece|overshirt|shacket|blazer|waistcoat/.test(`${kind} ${String(src.name).toLowerCase()}`)

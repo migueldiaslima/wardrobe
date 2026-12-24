@@ -40,5 +40,6 @@ Never ask Miguel questions and never wait for his answer. He talks only to the o
 ## Scoring model
 - An outfit is top + bottom + shoes, plus one layer in cold weather. Every pair must score at least 0.45 on colour, dress level and pattern.
 - Outfits are weighted by how different they are from each other, so a duplicate adds almost nothing.
+- In cold weather the top and the layer count equally, because the layer comes off in a heated office. Thin t-shirts count less at work.
 - Coverage per occasion and season saturates at two weeks without a repeat.
 - A purchase is judged by the coverage points it adds, compared with the best generic purchase available.

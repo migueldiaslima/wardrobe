@@ -175,7 +175,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       <input ref={clipFile} hidden type="file" accept="video/*" onChange={e => { bringClip(e.target.files?.[0]); e.target.value = '' }} />
     </div>
     {sent ? <p className="fine">In Gemini, copy the finished picture, come back and tap Paste the picture. If you saved it instead, tap Choose the picture.</p>
-      : !paid && <p className="fine">Sends your photos in order and copies the prompt. Choose Gemini, and paste if the text is missing. No API cost.</p>}
+      : !paid && <p className="fine">Sends your photos in order and copies the prompt. In Gemini, long press the message box and paste the text, then send. No API cost.</p>}
     {paid && <div className="row paid">
       <button className="main" disabled={blocked} onClick={make}>{still ? 'Make it again' : 'Dress me'}</button>
       {still && <button disabled={!!busy} onClick={spin}>{turn ? 'Film again, $0.42' : 'Turn around, $0.42'}</button>}

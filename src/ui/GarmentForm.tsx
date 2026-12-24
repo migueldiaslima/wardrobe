@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Garment, Occasion, Season } from '../types'
 import { OCCASIONS, SEASONS } from '../engine/engine'
-import { Pic, cap } from './parts'
+import { Pic, SureButton, cap } from './parts'
 
 const SLOTS: [Garment['slot'], string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
 const LEVELS: [number, string][] = [[1, 'Gym'], [2, 'Relaxed'], [2.5, 'Relaxed plus'], [3, 'Smart casual'], [3.5, 'Smart casual plus'], [4, 'Smart'], [5, 'Formal']]
@@ -18,7 +18,8 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
   const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
   const ok = g.name.trim() && g.occasions.length && g.seasons.length
   return (
-    <dialog ref={ref} onClose={onClose} aria-label={title ?? (g.name || 'New piece')}>
+    // A tap beside the form closes it, unless something was changed
+    <dialog ref={ref} onClick={e => { if (e.target === ref.current && g === value) ref.current.close() }} onClose={onClose} aria-label={title ?? (g.name || 'New piece')}>
       <form onSubmit={e => { e.preventDefault(); if (ok) onSave({ ...g, name: g.name.trim(), kind: g.kind.trim().toLowerCase() || 'garment' }) }}>
         {title && <h2>{title}</h2>}
         <div className="form-top"><div className="hang"><Pic g={g} /></div>
@@ -38,6 +39,8 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
             {(LEVELS.some(l => l[0] === g.formality) ? LEVELS : [...LEVELS, [g.formality, String(g.formality)] as [number, string]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           <label>Fit<select id="g-fit" value={g.fit ?? 'regular'} onChange={e => up({ fit: e.target.value as Garment['fit'] })}>
             <option value="slim">Slim</option><option value="regular">Regular</option><option value="loose">Loose</option></select></label>
+          {g.slot === 'top' && <label>Fabric<select id="g-fabric" value={g.thin ? 'thin' : 'dense'} onChange={e => up({ thin: e.target.value === 'thin' || undefined })}>
+            <option value="dense">Normal or dense</option><option value="thin">Thin</option></select></label>}
         </div>
         <fieldset><legend>Wear it for</legend><div className="chips">{OCCASIONS.map((o: Occasion) =>
           <button type="button" key={o} aria-pressed={g.occasions.includes(o)} onClick={() => up({ occasions: flip(g.occasions, o) })}>{cap(o)}</button>)}</div></fieldset>
@@ -46,7 +49,7 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
         <label>Price, optional<input id="g-price" type="number" inputMode="decimal" min="0" step="0.01" value={g.price ?? ''} onChange={e => up({ price: e.target.value ? +e.target.value : undefined })} /></label>
         <div className="row actions"><button ref={primary} className="main grow" disabled={!ok}>{saveLabel}</button>
           <button type="button" onClick={() => ref.current?.close()}>{closeLabel}</button>
-          {onDelete && <button type="button" className="danger" onClick={onDelete}>Remove</button>}</div>
+          {onDelete && <SureButton onSure={onDelete}>Remove</SureButton>}</div>
       </form>
     </dialog>
   )

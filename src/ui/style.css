@@ -17,7 +17,7 @@ button, select, input { font: inherit; color: inherit }
 button { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: none; cursor: pointer }
 button:disabled { opacity: .45; cursor: default } :focus-visible { outline: 2px solid var(--clay); outline-offset: 2px }
 .main { background: var(--clay); border-color: var(--clay); color: var(--on-clay); font-weight: 600 }
-.danger { color: var(--clay); border-color: transparent } .link { min-height: 0; padding: 0; border: 0; text-decoration: underline; color: var(--clay) }
+.danger { color: var(--clay); border-color: transparent } .link { min-height: 0; padding: 0; border: 0; text-decoration: underline; color: var(--clay); padding-block: 11px; margin-block: -11px; min-height: 44px }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } .grow { flex: 1 }
 .note { background: var(--card); padding: 10px 14px; border-radius: 10px; font-size: 15px; margin-bottom: 14px } .bad { color: var(--clay) }
 .fine, .empty { color: var(--soft); font-size: 14px; margin-top: 10px }
@@ -29,7 +29,9 @@ button:disabled { opacity: .45; cursor: default } :focus-visible { outline: 2px 
 .rail .hang::before { content: ''; position: absolute; top: -3px; left: 50%; width: 2px; height: 26px; background: var(--soft) }
 .shelf .scroller { border-top: 0 } .shelf .hang::before { display: none } .shelf .hang { padding-top: 0 }
 .shelf .hang > svg { height: 84px; border-bottom: 3px solid var(--ink); width: calc(100% + 10px); margin-inline: -5px }
-.hang { flex: 0 0 104px; display: grid; gap: 6px; align-content: start; padding: 0; border: 0; border-radius: 0; text-align: center; font-size: 13px; line-height: 1.25 }
+.hang { flex: 0 0 104px; display: grid; gap: 6px; align-content: start; padding: 0; border: 0; border-radius: 0; text-align: center; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere }
+.hang > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-inline: 3px }
+p, h2, h3, dd, figcaption, b, .chips button { overflow-wrap: anywhere }
 .hang > svg { width: 100%; height: 118px; display: block } .hang > .photo { width: 100%; height: 130px; object-fit: cover; border-radius: 8px; display: block }
 .hang.small { flex-basis: 78px } .hang.small > svg { height: 84px } .hang.small > .photo { height: 92px } .hang.big { flex-basis: 116px } .hang.big > svg { height: 140px } .hang.big > .photo { height: 160px }
 .hang[aria-pressed] { padding: 8px 4px; border-radius: 10px } .hang[aria-pressed=true] { background: var(--card); box-shadow: inset 0 0 0 2px var(--clay) }
@@ -41,7 +43,7 @@ button:disabled { opacity: .45; cursor: default } :focus-visible { outline: 2px 
 
 .tabs { margin-bottom: 14px } .verdict { display: flex; gap: 16px; align-items: center } .verdict h2 { font-size: 34px; margin-bottom: 6px }
 .report.buy h2 { color: var(--olive) } .report.skip h2 { color: var(--clay) } .report > .row { margin-top: 18px }
-dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 12px } dt { font-size: 13px; color: var(--soft) } dd { margin: 0; font: 500 22px/1.2 var(--serif) }
+dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 12px } dt { font-size: 13px; color: var(--soft) } dl > div { display: grid; align-content: space-between } dd { margin: 0; font: 500 22px/1.2 var(--serif) }
 .outfit { flex: 0 0 132px; margin: 0; padding: 12px 8px; background: var(--bg); border-radius: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-content: start }
 .outfit span { display: grid; border-radius: 6px } .outfit svg { width: 100%; height: 62px } .outfit .photo { width: 100%; height: 62px; object-fit: cover; border-radius: 6px }
 .outfit [data-new] { box-shadow: 0 0 0 2px var(--fill) } .outfit figcaption { grid-column: 1 / -1; font-size: 13px; line-height: 1.3; color: var(--soft); margin-top: 6px }
@@ -66,7 +68,7 @@ dialog { width: min(100%, 560px); max-width: 100%; max-height: 92dvh; margin: au
 .versus { width: 100% }
 .compare { list-style: none; margin: 14px 0 0; padding: 0 } .compare li { margin: 0 0 12px } .compare .verdict h2 { font-size: 24px } .compare dl { margin: 12px 0 }
 /* Stays under the thumb while the tags scroll */
-.actions { position: sticky; bottom: calc(-1 * max(20px, env(safe-area-inset-bottom))); margin-bottom: calc(-1 * max(20px, env(safe-area-inset-bottom))); padding: 10px 0 max(20px, env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line) }
+.actions { position: sticky; bottom: calc(-1 * max(20px, env(safe-area-inset-bottom))); margin-bottom: calc(-1 * max(20px, env(safe-area-inset-bottom))); padding: 10px 0 max(20px, env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -10px 14px -10px rgb(0 0 0 / .28) }
 .waiting { width: 100%; margin-bottom: 18px }
 form { display: grid; gap: 16px } .form-top { display: flex; gap: 14px } .form-top .grow { display: grid; gap: 10px } fieldset { border: 0; margin: 0; padding: 0 } legend { font-size: 14px; color: var(--soft); padding: 0 0 6px }
 .chips { display: flex; flex-wrap: wrap; gap: 6px } .chips button { padding: 0 13px } .chips [aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink) } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }

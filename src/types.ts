@@ -18,6 +18,8 @@ export interface Garment {
   /** 1 = gym, 2 = relaxed, 3 = smart casual, 4 = smart, 5 = formal */
   formality: number
   fit?: 'slim' | 'regular' | 'loose'
+  /** Thin or cheap fabric: fine under a layer, weak on its own at the office */
+  thin?: boolean
   occasions: Occasion[]
   seasons: Season[]
   price?: number

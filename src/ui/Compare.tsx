@@ -17,7 +17,7 @@ export function Compare({ owned, pieces, weights, onOpen, onPrice }: {
     <dl>
       <div><dt>Points</dt><dd>+{r.gain.toFixed(1)}</dd></div>
       <div><dt>New outfits</dt><dd>{r.newOutfits.length}</dd></div>
-      <div><dt>Price per outfit</dt><dd>{r.costPerOutfit ? r.costPerOutfit.toFixed(2) : '-'}</dd></div>
+      <div><dt>Per outfit</dt><dd>{r.costPerOutfit ? r.costPerOutfit.toFixed(2) : '-'}</dd></div>
     </dl>
     <label className="price">Price<input type="number" inputMode="decimal" min="0" step="0.01" value={r.candidate.price ?? ''}
       onChange={e => onPrice(r.candidate, e.target.value ? +e.target.value : undefined)} /></label>

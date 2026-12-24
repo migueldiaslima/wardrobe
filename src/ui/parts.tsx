@@ -28,6 +28,12 @@ export function OutfitCard({ o, mark }: { o: Outfit; mark?: string }) {
   )
 }
 
+/** Deletes only on the second tap. */
+export function SureButton({ children, sure = 'Tap again to remove', onSure }: { children: string; sure?: string; onSure: () => void }) {
+  const [asked, setAsked] = useState(false)
+  return <button type="button" className="danger" onBlur={() => setAsked(false)} onClick={() => { if (asked) onSure(); setAsked(!asked) }}>{asked ? sure : children}</button>
+}
+
 export function Bar({ value, label }: { value: number; label: string }) {
   const pct = Math.round(Math.min(1, Math.max(0, value)) * 100)
   return <div className="bar" role="img" aria-label={`${label}: ${pct}%`}><i style={{ width: `${pct}%` }} /></div>

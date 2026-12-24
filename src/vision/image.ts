@@ -23,9 +23,12 @@ export function cropBoxToPixels(box: CropBox, imgWidth: number, imgHeight: numbe
   }
 }
 
+const decode = (file: Blob) => createImageBitmap(file, { imageOrientation: 'from-image' })
+  .catch(() => { throw new Error('Could not read this photo. Try a JPEG or PNG.') })
+
 /** Shrinks a photo, applies its rotation and returns a JPEG. */
 export async function shrink(file: Blob, max = 1280): Promise<Blob> {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const bmp = await decode(file)
   const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
   const c = document.createElement('canvas')
   c.width = Math.round(bmp.width * k)
@@ -43,7 +46,7 @@ export async function cropImage(
 ): Promise<Blob> {
   const padding = options?.padding ?? 0.04
   const max = options?.max ?? 1280
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const bmp = await decode(file)
   const { sx, sy, sw, sh } = cropBoxToPixels(box, bmp.width, bmp.height, padding)
   const k = Math.min(1, max / Math.max(sw, sh))
   const c = document.createElement('canvas')
