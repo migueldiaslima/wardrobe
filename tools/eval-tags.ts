@@ -3,7 +3,7 @@ import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createServer } from 'vite'
 import type { Pattern, Season, Slot } from '../src/types'
-import type { Tags } from '../src/vision/tag'
+import type { CropBox, TagMode, TagOptions, Tags } from '../src/vision/tag'
 
 export interface ExpectedAnswer {
   file?: string
@@ -13,6 +13,7 @@ export interface ExpectedAnswer {
   color?: string
   formality?: number
   price?: number
+  cropBox?: CropBox
 }
 
 export interface EvalRow {
@@ -26,9 +27,22 @@ export interface EvalRow {
   colorDeltaE?: number
   colorOk?: boolean
   priceOk?: boolean
+  cropIoU?: number
+  cropOk?: boolean
 }
 
 export const COLOR_THRESHOLD = 18
+export const CROP_IOU_THRESHOLD = 0.5
+
+export function boxIoU(a: CropBox, b: CropBox): number {
+  const x0 = Math.max(a.x, b.x)
+  const y0 = Math.max(a.y, b.y)
+  const x1 = Math.min(a.x + a.width, b.x + b.width)
+  const y1 = Math.min(a.y + a.height, b.y + b.height)
+  const inter = Math.max(0, x1 - x0) * Math.max(0, y1 - y0)
+  const union = a.width * a.height + b.width * b.height - inter
+  return union > 0 ? inter / union : 0
+}
 
 const MIME: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -78,6 +92,11 @@ export function evaluateRow(
   if (expected.price !== undefined) {
     row.priceOk = actual.price !== undefined && Math.abs(actual.price - expected.price) <= 0.01
   }
+  if (expected.cropBox) {
+    const iou = actual.cropBox ? Math.round(boxIoU(expected.cropBox, actual.cropBox) * 100) / 100 : 0
+    row.cropIoU = iou
+    row.cropOk = iou >= CROP_IOU_THRESHOLD
+  }
   return row
 }
 
@@ -126,7 +145,7 @@ export function formatTable(rows: EvalRow[]): string {
 
 function usage(): string {
   return [
-    'Usage: GEMINI_API_KEY=... node tools/eval-tags.ts <photos-dir> [answers.json] [--delay 1500]',
+    'Usage: GEMINI_API_KEY=... node tools/eval-tags.ts <photos-dir> [answers.json] [--mode auto|shop|wardrobe] [--delay 1500]',
     '',
     'Runs src/vision/tag.ts over every image in <photos-dir> and prints a Markdown table',
     'comparing predictions against [answers.json] (defaults to <photos-dir>/answers.json).',
@@ -146,10 +165,14 @@ async function main() {
   }
 
   let delayMs = 1500
+  let mode: TagMode = 'auto'
   const positional: string[] = []
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--delay' && args[i + 1]) {
       delayMs = Math.max(0, Number(args[++i]) || 0)
+    } else if (args[i] === '--mode' && args[i + 1]) {
+      const m = args[++i]
+      if (m === 'auto' || m === 'shop' || m === 'wardrobe') mode = m
     } else {
       positional.push(args[i])
     }
@@ -182,7 +205,7 @@ async function main() {
 
   try {
     const { tagGarment } = (await vite.ssrLoadModule('/src/vision/tag.ts')) as {
-      tagGarment: (photo: Blob, key: string) => Promise<Tags>
+      tagGarment: (photo: Blob, key: string, options?: TagOptions) => Promise<Tags>
     }
     const { deltaE } = (await vite.ssrLoadModule('/src/engine/color.ts')) as {
       deltaE: (a: string, b: string) => number
@@ -195,7 +218,7 @@ async function main() {
       const buf = await readFile(join(photosDir, file))
       const blob = new Blob([buf], { type: MIME[extname(file).toLowerCase()] })
       try {
-        const actual = await tagGarment(blob, key)
+        const actual = await tagGarment(blob, key, { mode })
         rows.push(evaluateRow(file, expected, actual, deltaE))
       } catch (err) {
         rows.push({ file, expected, error: (err as Error).message })

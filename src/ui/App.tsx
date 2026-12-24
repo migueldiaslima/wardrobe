@@ -5,7 +5,7 @@ import { evaluatePurchase, rankOwned, scoreWardrobe, suggest, OCCASIONS } from '
 import { takeShared } from '../store/share'
 import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
-import { shrink } from '../vision/image'
+import { cropImage, shrink } from '../vision/image'
 import { tagGarment } from '../vision/tag'
 import { Compare, VERDICT } from './Compare'
 import { GarmentForm } from './GarmentForm'
@@ -106,7 +106,13 @@ export function App() {
       try {
         const photo = await shrink(list[i])
         const g: Garment = { ...blank(status), imageId: await store.saveBlob(photo), createdAt: Date.now() + i }
-        try { Object.assign(g, await tagGarment(photo, settings.geminiKey)) }
+        try {
+          const { cropBox, issue: _, instruction, ...tags } = await tagGarment(photo, settings.geminiKey, { mode: status === 'candidate' ? 'shop' : 'wardrobe' })
+          Object.assign(g, tags)
+          if (instruction) notes[g.id] = `${instruction} Or correct the details here.`
+          // A shop screenshot keeps only the piece being sold
+          if (cropBox && status === 'candidate') await store.saveBlob(await cropImage(photo, cropBox), g.imageId)
+        }
         catch (e) {
           failed = navigator.onLine ? (e as Error).message : 'No signal, so the photo was not read. The verdict still works.'; notes[g.id] = `${failed} Describe this one yourself.`
           g.name = `Piece ${latest.current.length + 1}`; g.kind = 'garment'
@@ -199,7 +205,7 @@ function Wardrobe({ owned, settings, onPhotos, onOpen, onNew }: {
   const idle = useMemo(() => rankOwned(owned, settings.weights).filter(r => r.value < 0.5).slice(0, 3), [owned, settings.weights])
   return <>
     <header>
-      <h1>{owned.length} pieces, {score.outfitCount} outfits</h1>
+      <h1>{owned.length} {owned.length === 1 ? 'piece' : 'pieces'}, {score.outfitCount} {score.outfitCount === 1 ? 'outfit' : 'outfits'}</h1>
       <div className="row"><PhotoButton main multiple onPhotos={onPhotos}>Add photos</PhotoButton><button onClick={onNew}>Describe one</button></div>
     </header>
     {RAILS.map(([slot, label]) => {

@@ -9,7 +9,9 @@ export const MODELS = {
 }
 const ROOT = 'https://generativelanguage.googleapis.com/v1beta'
 
-export class GeminiError extends Error {}
+export class GeminiError extends Error {
+  constructor(message: string, readonly status?: number) { super(message) }
+}
 
 export async function post(path: string, key: string, body: unknown): Promise<any> {
   if (!key) throw new GeminiError('Add your Gemini API key in Settings first.')
@@ -21,8 +23,8 @@ export async function post(path: string, key: string, body: unknown): Promise<an
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const msg = data?.error?.message ?? res.statusText
-    if (res.status === 429) throw new GeminiError('Google says the quota or credit is used up. ' + msg)
-    throw new GeminiError(`Google returned ${res.status}. ${msg}`)
+    if (res.status === 429) throw new GeminiError('Google says the quota or credit is used up. ' + msg, res.status)
+    throw new GeminiError(`Google returned ${res.status}. ${msg}`, res.status)
   }
   return data
 }
