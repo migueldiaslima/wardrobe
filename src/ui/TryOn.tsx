@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { store } from '../store/store'
 import { TURN, inOrder, lookKey, lookKeys, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
-import { pastedPicture, saveStill, setWaiting, waitingLook, type Waiting } from '../tryon/looks'
-import { Pic } from './parts'
+import { keepStill, pastedPicture, rivals, saveStill, savedLooks, setWaiting, waitingLook, type Look, type Waiting } from '../tryon/looks'
+import { Pic, useBlobUrl } from './parts'
 
 const ORDER: [Slot, string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
 
@@ -34,6 +34,14 @@ function useLook(keys: string[], stamp: number): Shown {
   return look.asked === asked ? look : {}
 }
 
+function Side({ id, name }: { id: string; name: string }) {
+  const url = useBlobUrl(id)
+  return <figure style={{ margin: 0 }}>
+    <div className="stage" style={{ height: 'auto', aspectRatio: '9 / 16', marginBottom: 6 }}>{url && <img src={url} alt={`You wearing ${name}`} />}</div>
+    <figcaption>{name}</figcaption>
+  </figure>
+}
+
 export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   garments: Garment[]; settings: Settings; wear: string[]; setWear: (ids: string[]) => void; goSettings: () => void
 }) {
@@ -49,6 +57,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   const [waiting, setWait] = useState<Waiting>()
   useEffect(() => {
     let live = true
+    savedLooks().then(l => live && setLooks(l))
     waitingLook().then(w => {
       if (!live) return
       setWait(w)
@@ -58,6 +67,13 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     return () => { live = false }
   }, [stamp])
   const sent = waiting?.key === key
+  const [looks, setLooks] = useState<Look[]>([])
+  const [versus, setVersus] = useState<string>()
+  const names = Object.fromEntries(on.map(g => [g.id, g.name]))
+  const mineLook = looks.find(l => l.key === shown)
+  const others = mineLook ? rivals(mineLook, looks) : []
+  const rival = others.find(o => o.look.key === versus)
+  const nameIn = (l: Look, id: string) => garments.find(g => g.id === id)?.name ?? l.names[id] ?? 'Removed piece'
 
   const toggle = (g: Garment) => setWear(wear.includes(g.id) ? wear.filter(x => x !== g.id)
     : [...wear.filter(id => garments.find(x => x.id === id)?.slot !== g.slot), g.id])
@@ -69,8 +85,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   const make = () => run('Dressing you, usually under a minute', async () => {
     const person = (await Promise.all(settings.personImageIds.map(store.blob))).filter((b): b is Blob => !!b)
     const items = await Promise.all(on.map(async garment => ({ garment, image: (await store.blob(garment.imageId!))! })))
-    await store.saveBlob(await tryOn({ person, garments: items, size }, settings.geminiKey), key)
-    await store.removeBlob(key + ':turn')
+    await keepStill(await tryOn({ person, garments: items, size }, settings.geminiKey), key, names)
   })
   const spin = () => run('Filming the turn, this can take a few minutes', async () => {
     await store.saveBlob(await turnaround((await store.blob(shown!))!, settings.geminiKey), shown + ':turn')
@@ -91,7 +106,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     const files = blobs.flatMap((b, i) => (b ? [new File([b], `image-${i + 1}.jpg`, { type: b.type || 'image/jpeg' })] : []))
     const copied = await copy(text).then(() => true, () => false)
     const before = await waitingLook()
-    const w = { key, ids: worn.map(g => g.id), at: Date.now() }
+    const w = { key, ids: worn.map(g => g.id), names, at: Date.now() }
     await setWaiting(w); setWait(w)
     if (!navigator.canShare?.({ files })) throw new Error(`This browser cannot share photos. ${copied ? 'The prompt is copied: open' : 'Open'} Gemini, attach the photos in order and ${copied ? 'paste it' : 'use the prompt from Copy prompt'}.`)
     try { await navigator.share({ files, text }) } catch (e) {
@@ -99,12 +114,15 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       if ((e as Error).name !== 'AbortError') throw e
     }
   })
-  const bringStill = (f?: File) => f && run('Saving the picture', () => saveStill(f, key))
-  const paste = () => run('Saving the picture', async () => saveStill(await pastedPicture(), key))
+  const bringStill = (f?: File) => f && run('Saving the picture', () => saveStill(f, key, names))
+  const paste = () => run('Saving the picture', async () => saveStill(await pastedPicture(), key, names))
   const bringClip = (f?: File) => f && shown && run('Saving the clip', async () => { await store.saveBlob(f, shown + ':turn') })
   return <>
     <header><h1>Try on</h1></header>
-    <div className="stage" aria-live="polite">
+    {rival && mineLook && <div className="two" style={{ marginBottom: 14 }}>
+      <Side id={mineLook.key} name={nameIn(mineLook, rival.mine)} /><Side id={rival.look.key} name={nameIn(rival.look, rival.theirs)} />
+    </div>}
+    <div className="stage" aria-live="polite" style={rival && { display: 'none' }}>
       {turn ? <video src={turn} autoPlay loop muted playsInline controls /> : still ? <img src={still} alt="You wearing the selected outfit" />
         : on.length ? <div className="stack">{inOrder(on.map(garment => ({ garment }))).map(({ garment: g }) => <span key={g.id} data-slot={g.slot}><Pic g={g} /></span>)}</div>
         : <p>Pick pieces below to build an outfit.</p>}
@@ -134,6 +152,9 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, () => setError('Could not copy.'))}>{copied ? 'Copied' : 'Copy prompt'}</button>
       {still && <button onClick={() => copy(TURN).then(() => setError(''), () => setError('Could not copy.'))}>Copy clip prompt</button>}</div>
     <p className="fine">Shows style and colour, not size.</p>
+    {others.length > 0 && <section><h3>Compare with</h3><div className="chips">
+      {others.map(o => <button key={o.look.key} aria-pressed={o === rival} onClick={() => { setVersus(o === rival ? undefined : o.look.key); scrollTo(0, 0) }}>{nameIn(o.look, o.theirs)}</button>)}
+    </div></section>}
     {ORDER.map(([slot, label]) => {
       const list = garments.filter(g => g.slot === slot)
       return list.length > 0 && <section key={slot}><h3>{label}</h3><div className="scroller">{list.map(g =>

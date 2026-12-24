@@ -1,9 +1,16 @@
+import { keys } from 'idb-keyval'
 import { store } from '../store/store'
 import { shrink } from '../vision/image'
 
-/** The outfit sent to Gemini, kept while the phone is in the other app. Android may close this one meanwhile. */
-export interface Waiting { key: string; ids: string[]; at: number }
+/** Garment id to name, kept with the look so it still reads well after a piece is removed. */
+export type Names = Record<string, string>
 
+export interface Look { key: string; ids: string[]; names: Names; people: string; at: number }
+
+/** The outfit sent to Gemini, kept while the phone is in the other app. Android may close this one meanwhile. */
+export interface Waiting { key: string; ids: string[]; names: Names; at: number }
+
+const INDEX = 'tryon:looks'
 const WAITING = 'tryon:waiting'
 /** After this, a shared picture is no longer taken for the try-on result. */
 const PATIENCE = 30 * 60_000
@@ -20,11 +27,51 @@ export async function setWaiting(w?: Waiting): Promise<void> {
   else await store.removeBlob(WAITING)
 }
 
-/** Saves a picture made elsewhere as the still of a look. The old clip goes, it shows the old still. */
-export async function saveStill(picture: Blob, key: string): Promise<void> {
-  const still = await shrink(picture, 2048).catch(() => { throw new Error('Could not read this picture.') })
+/** Reads the outfit out of a key made by lookKey. */
+function parse(key: string): Pick<Look, 'key' | 'ids' | 'people'> | undefined {
+  const m = /^look:v\d+:[12]K:(.*):([^:]*)$/.exec(key)
+  return m && !key.endsWith(':turn') ? { key, people: m[1], ids: m[2].split('+') } : undefined
+}
+
+async function readIndex(): Promise<Record<string, { names: Names; at: number }>> {
+  const b = await store.blob(INDEX)
+  return b ? JSON.parse(await b.text()) : {}
+}
+
+const writeIndex = (index: Awaited<ReturnType<typeof readIndex>>) =>
+  store.saveBlob(new Blob([JSON.stringify(index)], { type: 'application/json' }), INDEX)
+
+/** Every saved look, newest first. Looks saved before the index existed come last. */
+export async function savedLooks(): Promise<Look[]> {
+  const index = await readIndex()
+  const stored = await keys().catch(() => [])
+  return [...new Set([...Object.keys(index), ...stored.map(String)])]
+    .flatMap(key => { const p = parse(key); return p ? [{ ...(index[key] ?? { names: {}, at: 0 }), ...p }] : [] })
+    .sort((a, b) => b.at - a.at)
+}
+
+/** Looks of the same person that differ from this one by a single piece, one per outfit. */
+export function rivals(look: Pick<Look, 'ids' | 'people'>, all: Look[]): { look: Look; mine: string; theirs: string }[] {
+  const seen = new Set<string>()
+  return all.flatMap(other => {
+    const theirs = other.ids.filter(id => !look.ids.includes(id)), mine = look.ids.filter(id => !other.ids.includes(id))
+    if (other.people !== look.people || theirs.length !== 1 || mine.length !== 1 || seen.has(theirs[0])) return []
+    seen.add(theirs[0])
+    return [{ look: other, mine: mine[0], theirs: theirs[0] }]
+  })
+}
+
+/** Stores a finished still. The old clip goes, it shows the old still. */
+export async function keepStill(still: Blob, key: string, names: Names): Promise<void> {
   await store.saveBlob(still, key)
   await store.removeBlob(key + ':turn')
+  await writeIndex({ ...(await readIndex()), [key]: { names, at: Date.now() } })
+}
+
+/** Saves a picture made elsewhere as the still of a look. */
+export async function saveStill(picture: Blob, key: string, names: Names): Promise<void> {
+  const still = await shrink(picture, 2048).catch(() => { throw new Error('Could not read this picture.') })
+  await keepStill(still, key, names)
   if ((await waitingLook())?.key === key) await setWaiting()
 }
 
@@ -35,7 +82,7 @@ export async function saveStill(picture: Blob, key: string): Promise<void> {
 export async function receiveLook(picture: Blob): Promise<string[] | undefined> {
   const w = await waitingLook()
   if (!w) return
-  await saveStill(picture, w.key)
+  await saveStill(picture, w.key, w.names)
   return w.ids
 }
 
