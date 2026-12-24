@@ -9,7 +9,7 @@ vi.mock('../store/store', () => ({ store: {
 vi.mock('idb-keyval', () => ({ keys: async () => [...db.keys()] }))
 vi.mock('../vision/image', () => ({ shrink: async (b: Blob) => b }))
 import { lookKey } from './tryon'
-import { deleteLook, pastedPicture, receiveLook, rivals, saveStill, savedLooks, setWaiting, waitingLook } from './looks'
+import { deleteLook, pastedPicture, receiveLook, rivals, saveClip, saveStill, savedLooks, setWaiting, waitingLook } from './looks'
 
 const pic = new Blob(['x'], { type: 'image/png' })
 beforeEach(() => { db.clear(); vi.unstubAllGlobals() })
@@ -24,6 +24,16 @@ it('leaves a shared picture alone when nothing recent is waiting', async () => {
   await setWaiting({ key: 'look:a', ids: ['g1'], names: {}, at: Date.now() - 31 * 60_000 })
   expect(await receiveLook(pic)).toBeUndefined()
   expect(db.has('look:a')).toBe(false)
+})
+it('takes a clip only while one is waiting, and never lets a picture replace the still then', async () => {
+  const clip = new Blob(['v'], { type: 'video/mp4' })
+  await setWaiting({ key: 'look:a', ids: ['g1'], names: {}, at: Date.now() })
+  expect(await receiveLook(clip)).toBeUndefined()
+  await setWaiting({ key: 'look:a', ids: ['g1'], names: {}, at: Date.now(), clip: true })
+  expect(await receiveLook(pic)).toBeUndefined()
+  expect(await receiveLook(clip)).toEqual(['g1'])
+  expect(db.get('look:a:turn')).toBe(clip)
+  await expect(saveClip(pic, 'look:a')).rejects.toThrow('not a video')
 })
 it('keeps waiting when a picture is added to another outfit, and drops the old clip', async () => {
   await setWaiting({ key: 'look:a', ids: ['g1'], names: {}, at: Date.now() })

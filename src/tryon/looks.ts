@@ -8,7 +8,7 @@ export type Names = Record<string, string>
 export interface Look { key: string; ids: string[]; names: Names; people: string; at: number }
 
 /** The outfit sent to Gemini, kept while the phone is in the other app. Android may close this one meanwhile. */
-export interface Waiting { key: string; ids: string[]; names: Names; at: number }
+export interface Waiting { key: string; ids: string[]; names: Names; at: number; clip?: boolean }
 
 const INDEX = 'tryon:looks'
 const WAITING = 'tryon:waiting'
@@ -81,14 +81,22 @@ export async function saveStill(picture: Blob, key: string, names: Names): Promi
   if ((await waitingLook())?.key === key) await setWaiting()
 }
 
-/**
- * For the share target. Saves a shared picture to the outfit last sent to Gemini and returns its garment ids,
- * so the app can open Try on with them. Returns undefined when no outfit is waiting: treat it as a shop photo.
- */
-export async function receiveLook(picture: Blob): Promise<string[] | undefined> {
+/** Saves a turning clip next to its still. */
+export async function saveClip(clip: Blob, key: string): Promise<void> {
+  if (clip.type && !clip.type.startsWith('video/')) throw new Error('This is not a video.')
+  await store.saveBlob(clip, key + ':turn')
   const w = await waitingLook()
-  if (!w) return
-  await saveStill(picture, w.key, w.names)
+  if (w?.clip && w.key === key) await setWaiting()
+}
+
+/**
+ * For the share target. Saves a shared picture or clip to the outfit last sent out and returns its garment ids,
+ * so the app can open Try on with them. Returns undefined when nothing of that kind is waiting: treat it as a shop photo.
+ */
+export async function receiveLook(file: Blob): Promise<string[] | undefined> {
+  const w = await waitingLook()
+  if (!w || !!w.clip !== file.type.startsWith('video/')) return
+  await (w.clip ? saveClip(file, w.key) : saveStill(file, w.key, w.names))
   return w.ids
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { store } from '../store/store'
 import { TURN, inOrder, lookKey, lookKeys, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
-import { deleteLook, keepStill, pastedPicture, rivals, saveStill, savedLooks, setWaiting, waitingLook, type Look, type Waiting } from '../tryon/looks'
+import { deleteLook, keepStill, pastedPicture, rivals, saveClip, saveStill, savedLooks, setWaiting, waitingLook, type Look, type Waiting } from '../tryon/looks'
 import { Pic, useBlobUrl } from './parts'
 
 const ORDER: [Slot, string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
@@ -81,7 +81,8 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     })
     return () => { live = false }
   }, [stamp])
-  const sent = waiting?.key === key
+  const sent = waiting?.key === key && !waiting.clip
+  const [showStill, setShowStill] = useState(false)
   const [looks, setLooks] = useState<Look[]>([])
   const [versus, setVersus] = useState<string>()
   const names = Object.fromEntries(on.map(g => [g.id, g.name]))
@@ -109,7 +110,8 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     setOpened(undefined)
   })
   const spin = () => run('Filming the turn, this can take a few minutes', async () => {
-    await store.saveBlob(await turnaround((await store.blob(shown!))!, settings.geminiKey), shown + ':turn')
+    await saveClip(await turnaround((await store.blob(shown!))!, settings.geminiKey), shown!)
+    setShowStill(false)
   })
 
   const paid = !!settings.allowPaid && !!settings.geminiKey
@@ -138,14 +140,24 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   const save = async (picture: Blob) => { await saveStill(picture, key, names); setOpened(undefined) }
   const bringStill = (f?: File) => f && run('Saving the picture', () => save(f))
   const paste = () => run('Saving the picture', async () => save(await pastedPicture()))
-  const bringClip = (f?: File) => f && shown && run('Saving the clip', async () => { await store.saveBlob(f, shown + ':turn') })
+  const bringClip = (f?: File) => f && shown && run('Saving the clip', async () => { await saveClip(f, shown); setShowStill(false) })
+  /** Sharing a still straight into Flow is not something to count on, so it goes to Downloads and the prompt to the clipboard. */
+  const prepareClip = () => run('Saving the still', async () => {
+    const copied = await copy(TURN).then(() => true, () => false)
+    const url = URL.createObjectURL((await store.blob(shown!))!)
+    Object.assign(document.createElement('a'), { href: url, download: 'look.jpg' }).click()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+    if (mineLook) await setWaiting({ key: mineLook.key, ids: mineLook.ids, names: mineLook.names, at: Date.now(), clip: true })
+    if (!copied) throw new Error('The still is saved, but the clip prompt could not be copied.')
+  })
+  const dropClip = () => run('Deleting the clip', () => store.removeBlob(shown + ':turn'))
   return <>
     <header><h1>Try on</h1></header>
     {rival && mineLook && <div className="two" style={{ marginBottom: 14 }}>
       <Side id={mineLook.key} name={nameIn(mineLook, rival.mine)} /><Side id={rival.look.key} name={nameIn(rival.look, rival.theirs)} />
     </div>}
     <div className="stage" aria-live="polite" style={rival && { display: 'none' }}>
-      {turn ? <video src={turn} autoPlay loop muted playsInline controls /> : still ? <img src={still} alt="You wearing the selected outfit" />
+      {turn && !showStill ? <video key={turn} src={turn} autoPlay loop muted playsInline aria-label="You turning around in the selected outfit" onError={() => setError('This phone cannot play the clip.')} /> : still ? <img src={still} alt="You wearing the selected outfit" />
         : on.length ? <div className="stack">{inOrder(on.map(garment => ({ garment }))).map(({ garment: g }) => <span key={g.id} data-slot={g.slot}><Pic g={g} /></span>)}</div>
         : <p>Pick pieces below to build an outfit.</p>}
       {busy && <p className="busy" role="status">{busy}</p>}
@@ -159,7 +171,6 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       <button className={paid || sent ? '' : 'main'} disabled={blocked} onClick={handOff}>{sent ? 'Send again' : 'Send to Gemini'}</button>
       {!sent && <button disabled={!!busy || !on.length} onClick={paste}>Paste</button>}
       {!sent && <button disabled={!!busy || !on.length} onClick={() => stillFile.current?.click()}>Choose</button>}
-      {still && <button disabled={!!busy} onClick={() => clipFile.current?.click()}>Add a clip</button>}
       <input ref={stillFile} hidden type="file" accept="image/*" onChange={e => { bringStill(e.target.files?.[0]); e.target.value = '' }} />
       <input ref={clipFile} hidden type="file" accept="video/*" onChange={e => { bringClip(e.target.files?.[0]); e.target.value = '' }} />
     </div>
@@ -171,8 +182,13 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       <label className="inline">Size<select id="t-size" value={size} onChange={e => setSize(e.target.value as '1K' | '2K')}><option value="1K">1K, about $0.04</option><option value="2K">2K, about $0.06</option></select></label>
     </div>}
     <div className="row paid"><button disabled={!on.length} onClick={() => copy(tryOnPrompt(Math.max(1, settings.personImageIds.length), inOrder(on.map(garment => ({ garment }))).map(x => x.garment)))
-      .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, () => setError('Could not copy.'))}>{copied ? 'Copied' : 'Copy prompt'}</button>
-      {still && <button onClick={() => copy(TURN).then(() => setError(''), () => setError('Could not copy.'))}>Copy clip prompt</button>}</div>
+      .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, () => setError('Could not copy.'))}>{copied ? 'Copied' : 'Copy prompt'}</button></div>
+    {still && <section><h3>Turning clip</h3><div className="row">
+      {turn && <button onClick={() => setShowStill(!showStill)}>{showStill ? 'Show the clip' : 'Show the still'}</button>}
+      {!turn && <button disabled={!!busy} onClick={prepareClip}>Save still, copy prompt</button>}
+      <button disabled={!!busy} onClick={() => clipFile.current?.click()}>{turn ? 'Replace the clip' : 'Add the clip'}</button>
+      {turn && <button className="danger" disabled={!!busy} onClick={dropClip}>Delete the clip</button>}
+    </div>{!turn && <p className="fine">Open <a href="https://labs.google/fx/tools/flow" target="_blank" rel="noreferrer" style={{ color: 'var(--clay)' }}>Google Flow</a>, add the still, paste the prompt and download the clip. It uses the Flow credits in your plan, not the API.</p>}</section>}
     <p className="fine">Shows style and colour, not size.</p>
     {others.length > 0 && <section><h3>Compare with</h3><div className="chips">
       {others.map(o => <button key={o.look.key} aria-pressed={o === rival} onClick={() => { setVersus(o === rival ? undefined : o.look.key); scrollTo(0, 0) }}>{nameIn(o.look, o.theirs)}</button>)}
