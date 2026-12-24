@@ -1,13 +1,51 @@
-// Receives screenshots shared from other apps and hands them to the page.
+// Keeps the app opening with no signal, and receives screenshots shared from other apps.
+const SHELL = 'wardrobe-shell'
+const FONTS = 'wardrobe-fonts'
 const SHARE = 'wardrobe-share'
+const EXTRAS = ['./manifest.webmanifest', './icon.svg', './icon-192.png']
+const at = path => new URL(path, self.location).href
 
-self.addEventListener('install', () => self.skipWaiting())
+/** Caches the current page and everything it loads. The page is swapped in last, once its files are there. */
+async function refresh() {
+  const cache = await caches.open(SHELL)
+  const res = await fetch(at('./'), { cache: 'no-cache' })
+  if (!res.ok) return
+  const assets = html => [...html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map(m => at(m[1]))
+  const next = assets(await res.clone().text())
+  const old = await cache.match(at('./'))
+  const keep = [...next, ...(old ? assets(await old.text()) : []), ...EXTRAS.map(at), at('./')]
+  await Promise.all([...new Set([...next, ...EXTRAS.map(at)])].map(async url => (await cache.match(url, { ignoreVary: true })) || cache.add(url)))
+  await cache.put(at('./'), res)
+  // Older builds go, except the one a page may still be loading
+  for (const r of await cache.keys()) if (!keep.includes(r.url)) await cache.delete(r)
+}
+
+self.addEventListener('install', e => e.waitUntil(refresh().then(() => self.skipWaiting())))
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()))
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
-  if (e.request.method === 'POST' && url.pathname.endsWith('/share-target')) e.respondWith(receive(e.request))
+  if (e.request.method === 'POST' && url.pathname.endsWith('/share-target')) return e.respondWith(receive(e.request))
+  if (e.request.method !== 'GET') return
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') return e.respondWith(cacheFirst(e.request, FONTS))
+  // Anything else from another site, Google's API included, goes straight to the network
+  if (url.origin !== self.location.origin) return
+  const home = e.request.mode === 'navigate' && [at('./'), at('./index.html')].includes(url.origin + url.pathname)
+  if (!home) return e.respondWith(cacheFirst(e.request, SHELL))
+  // Open from the cache at once, fetch any new version for next time
+  const update = refresh().catch(() => {})
+  e.waitUntil(update)
+  e.respondWith(caches.match(at('./'), { cacheName: SHELL, ignoreVary: true }).then(hit => hit || fetch(e.request)))
 })
+
+async function cacheFirst(request, name) {
+  const cache = await caches.open(name)
+  const hit = await cache.match(request, { ignoreVary: true })
+  if (hit) return hit
+  const res = await fetch(request)
+  if (name === FONTS && (res.ok || res.type === 'opaque')) await cache.put(request, res.clone())
+  return res
+}
 
 async function receive(request) {
   let result = 'failed'
@@ -15,7 +53,7 @@ async function receive(request) {
     const form = await request.formData()
     const photo = form.get('photo')
     if (photo && photo.size) {
-      await (await caches.open(SHARE)).put('shared-photo', new Response(photo, { headers: { 'Content-Type': photo.type } }))
+      await (await caches.open(SHARE)).put(at('./shared-photo'), new Response(photo, { headers: { 'Content-Type': photo.type } }))
       result = 'photo'
     } else result = 'link'
   } catch { /* the page offers the photo button */ }
