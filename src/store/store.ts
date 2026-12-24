@@ -1,4 +1,4 @@
-import { clear, del, get, set } from 'idb-keyval'
+import { clear, del, get, keys, set } from 'idb-keyval'
 import type { Garment, Settings } from '../types'
 import { DEFAULT_WEIGHTS } from '../engine/demo'
 import { fromBase64, toBase64 } from '../gemini/client'
@@ -31,14 +31,20 @@ export const store = {
   review: async () => (await read<string[]>('review')) ?? [],
   saveReview: (ids: string[]) => write('review', ids),
   blob: (id: string) => read<Blob>(id),
+  /** Saved try-on pictures and clips. Their keys start with "look:". */
+  async looks(): Promise<string[]> {
+    let saved: IDBValidKey[] = []
+    try { saved = await keys() } catch { /* memory only */ }
+    return [...new Set([...saved.map(String), ...mem.keys()])].filter(k => k.startsWith('look:'))
+  },
   async saveBlob(blob: Blob, id = `img:${uid()}`) { await write(id, blob); return id },
   async removeBlob(id: string) { mem.delete(id); try { await del(id) } catch { /* memory only */ } },
 }
 
-/** One JSON file with every garment and photo. The API key is left out. */
+/** One JSON file with every garment, photo, try-on picture and clip. The API key is left out. */
 export async function exportBackup(garments: Garment[], settings: Settings): Promise<Blob> {
   const images: Record<string, { type: string; data: string }> = {}
-  for (const id of [...garments.flatMap(g => (g.imageId ? [g.imageId] : [])), ...settings.personImageIds]) {
+  for (const id of [...garments.flatMap(g => (g.imageId ? [g.imageId] : [])), ...settings.personImageIds, ...(await store.looks())]) {
     const b = await store.blob(id)
     if (b) images[id] = { type: b.type, data: await toBase64(b) }
   }
