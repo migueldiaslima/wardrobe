@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { deltaE } from '../src/engine/color'
 import type { Tags } from '../src/vision/tag'
-import { evaluateRow, formatTable, parseAnswers, seasonsMatch } from './eval-tags'
+import { boxIoU, evaluateRow, formatTable, parseAnswers, seasonsMatch } from './eval-tags'
 
 const sample: Tags = {
   name: 'Navy crew sweater',
@@ -47,5 +47,20 @@ describe('eval-tags helpers', () => {
     expect(md).toContain('| File | Name | Slot | Pattern | Seasons | Colour | Price |')
     expect(md).toContain('sweater.jpg')
     expect(md).toContain('Summary: slot 2/2 (100%), pattern 1/2 (50%), seasons 2/2 (100%), colour (dE <= 18) 2/2 (100%)')
+  })
+
+  it('computes crop box IoU for shop screenshot evaluation', () => {
+    const a = { x: 0.2, y: 0.2, width: 0.5, height: 0.5 }
+    expect(boxIoU(a, a)).toBeCloseTo(1, 5)
+    expect(boxIoU(a, { x: 0.8, y: 0.8, width: 0.2, height: 0.2 })).toBe(0)
+    const row = evaluateRow(
+      'shop.jpg',
+      { price: 49.95, cropBox: a },
+      { ...sample, price: 49.95, cropBox: { x: 0.22, y: 0.2, width: 0.48, height: 0.5 } },
+      deltaE,
+    )
+    expect(row.priceOk).toBe(true)
+    expect(row.cropOk).toBe(true)
+    expect(row.cropIoU).toBeGreaterThan(0.9)
   })
 })

@@ -1,7 +1,27 @@
 import type { Garment } from '../types'
 import { GeminiError, MODELS, imagePart, post } from '../gemini/client'
 
-export type Tags = Pick<Garment, 'name' | 'slot' | 'kind' | 'color' | 'pattern' | 'formality' | 'fit' | 'occasions' | 'seasons'> & { price?: number }
+/** Normalized bounding box in 0..1 image coordinates. */
+export interface CropBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type TagMode = 'auto' | 'wardrobe' | 'shop'
+
+export interface TagOptions {
+  mode?: TagMode
+}
+
+export type Tags = Pick<
+  Garment,
+  'name' | 'slot' | 'kind' | 'color' | 'pattern' | 'formality' | 'fit' | 'occasions' | 'seasons'
+> & {
+  price?: number
+  cropBox?: CropBox
+}
 
 const en = (...v: string[]) => ({ type: 'STRING', enum: v })
 
@@ -19,10 +39,16 @@ export const TAG_SCHEMA = {
     occasions: { type: 'ARRAY', items: en('work', 'casual', 'evening', 'sport') },
     seasons: { type: 'ARRAY', items: en('warm', 'cold') },
     price: { type: 'NUMBER' },
+    box_2d: { type: 'ARRAY', items: { type: 'INTEGER' } },
   },
 }
 
 export const TAG_PROMPT = `Describe the single main garment in this photo. Return JSON matching the schema.
+
+If this is an online shop screenshot, product page, or a photo of a model wearing several pieces:
+- Tag ONLY the single product being sold. Use the product title, breadcrumb, active thumbnail, or central focus to identify which piece is for sale.
+- Ignore other clothes the model is styled with (for example, ignore jeans or shoes when the listing is for a sweater).
+- Ignore "Complete the look", "Similar items", and recommendation thumbnails.
 
 name: 2 to 4 words, colour first, plain English, like "Navy crew sweater" or "Beige chinos".
 slot:
@@ -32,7 +58,7 @@ slot:
 - bottom: trousers, jeans, chinos, shorts, joggers, sweatpants, skirt.
 - shoes: sneakers, trainers, boots, loafers, derbies, oxfords, sandals.
 kind: generic garment type in lowercase with no colour, like "crew sweater", "straight jeans", "oxford shirt", "white leather sneakers".
-color: true daylight #rrggbb hex of the main fabric area of the garment itself. Ignore hangers, tags, skin, floor, bed and background. Mentally white-balance warm indoor bulbs or cool shadows. Distinguish true black (#1b1b1d), charcoal (#383a3e), navy (#232f46), indigo denim (#2f415e) and off-white (#f2f0ea). Do not output pure #000000 or #ffffff unless truly extreme.
+color: true daylight #rrggbb hex of the main fabric area of the target garment itself. Ignore hangers, tags, skin, floor, bed, web UI, other garments and background. Mentally white-balance warm indoor bulbs or cool shadows. Distinguish true black (#1b1b1d), charcoal (#383a3e), navy (#232f46), indigo denim (#2f415e) and off-white (#f2f0ea). Do not output pure #000000 or #ffffff unless truly extreme.
 pattern:
 - solid: uniform colour, including normal fabric weave (denim twill, pique, linen slub, light heather/marl) or a tiny chest logo.
 - subtle: fine stripes, pinstripes, micro-check, herringbone, houndstooth, cable knit, ribbed texture pattern or muted small motifs.
@@ -44,11 +70,20 @@ seasons:
 - ["warm"] only: lightweight or summer-only pieces (shorts, linen shirt, polo, tank top, sandals, suede loafers).
 - ["cold"] only: insulating or winter pieces (sweater, hoodie, sweatshirt, cardigan, fleece, flannel shirt, wool coat, puffer, parka, boots).
 - ["warm", "cold"]: year-round staples (t-shirt, cotton or oxford shirt, jeans, chinos, tailored trousers, unstructured blazer, overshirt, sneakers, running shoes, training top).
-price: only if a price tag or web price is clearly visible, plain number without currency symbol.`
+price: only if a price tag or store listing price for the main product is visible. Return the current selling price as a plain number without currency symbol. If there is a crossed-out original price and a lower sale price, return the lower sale price. Ignore shipping fees and prices on recommended items.
+box_2d: [ymin, xmin, ymax, xmax] integers from 0 to 1000 tightly enclosing ONLY the target garment (exclude web page chrome, text, price labels, thumbnails, and other garments worn by a model).`
 
-export async function tagGarment(photo: Blob, key: string): Promise<Tags> {
+const SHOP_ADDENDUM = `
+This image is from a shop or product listing. Focus strictly on the product being sold, extract its current selling price if visible, and always return a tight box_2d around that product only.`
+
+export function buildTagPrompt(mode: TagMode = 'auto'): string {
+  return mode === 'shop' ? `${TAG_PROMPT}\n${SHOP_ADDENDUM}` : TAG_PROMPT
+}
+
+export async function tagGarment(photo: Blob, key: string, options?: TagOptions): Promise<Tags> {
+  const prompt = buildTagPrompt(options?.mode)
   const data = await post(`models/${MODELS.tag}:generateContent`, key, {
-    contents: [{ parts: [{ text: TAG_PROMPT }, await imagePart(photo)] }],
+    contents: [{ parts: [{ text: prompt }, await imagePart(photo)] }],
     generationConfig: {
       temperature: 0.1,
       responseMimeType: 'application/json',
@@ -58,6 +93,11 @@ export async function tagGarment(photo: Blob, key: string): Promise<Tags> {
   const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('')
   if (!text) throw new GeminiError('Google returned no description for this photo.')
   return clean(JSON.parse(text))
+}
+
+/** Tags a shop screenshot or model photo, focusing on the item being sold, its price, and crop box. */
+export function tagShopScreenshot(photo: Blob, key: string): Promise<Tags> {
+  return tagGarment(photo, key, { mode: 'shop' })
 }
 
 function normalizeHex(v: unknown): string {
@@ -79,10 +119,49 @@ function parsePrice(v: unknown): number | undefined {
   if (typeof v === 'string') {
     const cleaned = v.replace(/[^0-9.,]/g, '').trim()
     if (!cleaned) return undefined
-    // Handle European decimal comma like "39,95" when there is no dot
     const normalized = cleaned.includes('.') ? cleaned.replace(/,/g, '') : cleaned.replace(',', '.')
     const n = Number(normalized)
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : undefined
+  }
+  return undefined
+}
+
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
+const round4 = (n: number) => Math.round(n * 10000) / 10000
+
+/** Parses Gemini [ymin, xmin, ymax, xmax] (0..1000) or normalized {x, y, width, height} into a valid CropBox. */
+export function parseCropBox(rawBox2d: unknown, rawCropBox?: unknown): CropBox | undefined {
+  if (Array.isArray(rawBox2d) && rawBox2d.length === 4) {
+    const nums = rawBox2d.map(Number)
+    if (nums.every(Number.isFinite)) {
+      const [y0, x0, y1, x1] = nums
+      const scale = Math.max(Math.abs(y0), Math.abs(x0), Math.abs(y1), Math.abs(x1)) > 1 ? 1000 : 1
+      const xmin = clamp01(Math.min(x0, x1) / scale)
+      const xmax = clamp01(Math.max(x0, x1) / scale)
+      const ymin = clamp01(Math.min(y0, y1) / scale)
+      const ymax = clamp01(Math.max(y0, y1) / scale)
+      const width = xmax - xmin
+      const height = ymax - ymin
+      if (width >= 0.03 && height >= 0.03) {
+        return { x: round4(xmin), y: round4(ymin), width: round4(width), height: round4(height) }
+      }
+    }
+  }
+  if (rawCropBox && typeof rawCropBox === 'object') {
+    const c = rawCropBox as Record<string, unknown>
+    const x = Number(c.x)
+    const y = Number(c.y)
+    const width = Number(c.width)
+    const height = Number(c.height)
+    if ([x, y, width, height].every(Number.isFinite)) {
+      const cx = clamp01(x)
+      const cy = clamp01(y)
+      const cw = clamp01(cx + width) - cx
+      const ch = clamp01(cy + height) - cy
+      if (cw >= 0.03 && ch >= 0.03) {
+        return { x: round4(cx), y: round4(cy), width: round4(cw), height: round4(ch) }
+      }
+    }
   }
   return undefined
 }
@@ -95,7 +174,8 @@ export function clean(t: any): Tags {
     const out = allowed.filter(a => Array.isArray(v) && v.includes(a))
     return out.length ? out : fallback
   }
-  return {
+  const cropBox = parseCropBox(src.box_2d, src.cropBox)
+  const out: Tags = {
     name: String(src.name || 'New piece').trim().slice(0, 60) || 'New piece',
     slot: pick(src.slot, ['top', 'mid', 'outer', 'bottom', 'shoes'], 'top'),
     kind: String(src.kind || 'garment').trim().toLowerCase().slice(0, 40) || 'garment',
@@ -107,4 +187,6 @@ export function clean(t: any): Tags {
     seasons: list(src.seasons, ['warm', 'cold'], ['warm', 'cold']),
     price: parsePrice(src.price),
   }
+  if (cropBox) out.cropBox = cropBox
+  return out
 }
