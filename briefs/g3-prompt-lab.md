@@ -1,4 +1,4 @@
-Role: try-on prompt lab. No code. Run this in Google AI Studio with the Nano Banana 3 image model, portrait 9:16, 1K.
+Role: try-on prompt lab. No code. Run this in Google Flow with Nano Banana 3, portrait 9:16. It costs no credits on Google AI Pro.
 
 Attach in this order: full-body front photo, three-quarter photo, face close-up, then one photo per garment.
 

@@ -6,7 +6,7 @@ Phone app that tells you whether a piece of clothing is worth buying for the war
 - **Shop:** photograph or screenshot a piece and get a verdict: new outfits, coverage added, duplicates, price per outfit.
 - **Try on:** a still of you wearing the outfit, then a short turning clip.
 
-Everything is stored in your browser. Photos go only to Google, and only when you ask for tagging or a try-on.
+Everything is stored in your browser. Photos leave it only when you ask for tagging or send them for a try-on.
 
 ## Run
 

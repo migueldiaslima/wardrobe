@@ -47,7 +47,7 @@ export async function tryOn(req: TryOnRequest, key: string): Promise<Blob> {
   return fromBase64(img.data, img.mimeType ?? img.mime_type ?? 'image/png')
 }
 
-const TURN = `The person in this photo turns slowly through one full 360 degree rotation on the spot, then stops facing the camera again. Relaxed posture, arms slightly away from the body. Face, body, clothing, colours and fabric stay identical from every angle, and the fabric moves naturally. Locked camera, head to shoes always in frame, same plain background, no cuts, no text.`
+export const TURN = `The person in this photo turns slowly through one full 360 degree rotation on the spot, then stops facing the camera again. Relaxed posture, arms slightly away from the body. Face, body, clothing, colours and fabric stay identical from every angle, and the fabric moves naturally. Locked camera, head to shoes always in frame, same plain background, no cuts, no text.`
 
 /** Animates a finished still. Returns a playable video. */
 export async function turnaround(still: Blob, key: string, seconds = 6): Promise<Blob> {

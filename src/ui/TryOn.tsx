@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { store } from '../store/store'
-import { inOrder, lookKey, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
+import { TURN, inOrder, lookKey, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
+import { shrink } from '../vision/image'
 import { Pic, useBlobUrl } from './parts'
 
 const ORDER: [Slot, string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
@@ -43,7 +44,28 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     await store.saveBlob(await turnaround((await store.blob(key))!, settings.geminiKey), key + ':turn')
   })
 
-  const setup = [!settings.geminiKey && 'an API key', !settings.personImageIds.length && 'a photo of you'].filter(Boolean)
+  const paid = !!settings.allowPaid && !!settings.geminiKey
+  const setup = [!settings.personImageIds.length && 'a photo of you'].filter(Boolean)
+  const stillFile = useRef<HTMLInputElement>(null)
+  const clipFile = useRef<HTMLInputElement>(null)
+  const blocked = !!busy || !on.length || !!noPhoto.length || !!setup.length
+
+  /** Free route: hand the photos and the prompt to the Gemini app, then bring the picture back. */
+  const handOff = () => run('Opening the share menu', async () => {
+    const worn = inOrder(on.map(garment => ({ garment }))).map(x => x.garment)
+    const text = tryOnPrompt(settings.personImageIds.length, worn)
+    const ids = [...settings.personImageIds, ...worn.map(g => g.imageId!)]
+    const blobs = await Promise.all(ids.map(store.blob))
+    const files = blobs.flatMap((b, i) => (b ? [new File([b], `image-${i + 1}.jpg`, { type: b.type || 'image/jpeg' })] : []))
+    await navigator.clipboard.writeText(text).catch(() => undefined)
+    if (!navigator.canShare?.({ files })) throw new Error('This browser cannot share photos. The prompt is copied: open Gemini, attach the photos in order and paste it.')
+    try { await navigator.share({ files, text }) } catch (e) { if ((e as Error).name !== 'AbortError') throw e }
+  })
+  const bringStill = (f?: File) => f && run('Saving the picture', async () => {
+    await store.saveBlob(await shrink(f, 2048), key)
+    await store.removeBlob(key + ':turn')
+  })
+  const bringClip = (f?: File) => f && run('Saving the clip', async () => { await store.saveBlob(f, key + ':turn') })
   return <>
     <header><h1>Try on</h1></header>
     <div className="stage" aria-live="polite">
@@ -56,13 +78,22 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     {setup.length > 0 && <p className="note">Try-on needs {setup.join(' and ')}. <button className="link" onClick={goSettings}>Open Settings</button></p>}
     {noPhoto.length > 0 && <p className="note">No photo yet: {noPhoto.map(g => g.name).join(', ')}.</p>}
     <div className="row">
-      <button className="main" disabled={!!busy || !on.length || !!noPhoto.length || !!setup.length} onClick={make}>{ready.still ? 'Make it again' : 'Dress me'}</button>
-      {ready.still && <button disabled={!!busy} onClick={spin}>{ready.turn ? 'Film again' : 'Turn around'}</button>}
-      <label className="inline">Size<select id="t-size" value={size} onChange={e => setSize(e.target.value as '1K' | '2K')}><option value="1K">1K, about $0.04</option><option value="2K">2K, about $0.06</option></select></label>
-      <button disabled={!on.length} onClick={() => navigator.clipboard.writeText(tryOnPrompt(Math.max(1, settings.personImageIds.length), inOrder(on.map(garment => ({ garment }))).map(x => x.garment)))
-        .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, () => setError('Could not copy.'))}>{copied ? 'Copied' : 'Copy prompt'}</button>
+      <button className={paid ? '' : 'main'} disabled={blocked} onClick={handOff}>Send to Gemini</button>
+      <button disabled={!!busy || !on.length} onClick={() => stillFile.current?.click()}>Add the picture</button>
+      {ready.still && <button disabled={!!busy} onClick={() => clipFile.current?.click()}>Add a clip</button>}
+      <input ref={stillFile} hidden type="file" accept="image/*" onChange={e => { bringStill(e.target.files?.[0]); e.target.value = '' }} />
+      <input ref={clipFile} hidden type="file" accept="video/*" onChange={e => { bringClip(e.target.files?.[0]); e.target.value = '' }} />
     </div>
-    <p className="fine">Shows style and colour, not size. Check the size on the label. A turn costs about $0.42.</p>
+    {!paid && <p className="fine">Send shares your photos in the right order and copies the prompt. Choose Gemini, paste if the text is missing, save the result, then add it here. No API cost.</p>}
+    {paid && <div className="row paid">
+      <button className="main" disabled={blocked} onClick={make}>{ready.still ? 'Make it again' : 'Dress me'}</button>
+      {ready.still && <button disabled={!!busy} onClick={spin}>{ready.turn ? 'Film again, $0.42' : 'Turn around, $0.42'}</button>}
+      <label className="inline">Size<select id="t-size" value={size} onChange={e => setSize(e.target.value as '1K' | '2K')}><option value="1K">1K, about $0.04</option><option value="2K">2K, about $0.06</option></select></label>
+    </div>}
+    <div className="row paid"><button disabled={!on.length} onClick={() => navigator.clipboard.writeText(tryOnPrompt(Math.max(1, settings.personImageIds.length), inOrder(on.map(garment => ({ garment }))).map(x => x.garment)))
+      .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, () => setError('Could not copy.'))}>{copied ? 'Copied' : 'Copy prompt'}</button>
+      {ready.still && <button onClick={() => navigator.clipboard.writeText(TURN).then(() => setError(''), () => setError('Could not copy.'))}>Copy clip prompt</button>}</div>
+    <p className="fine">Shows style and colour, not size.</p>
     {ORDER.map(([slot, label]) => {
       const list = garments.filter(g => g.slot === slot)
       return list.length > 0 && <section key={slot}><h3>{label}</h3><div className="scroller">{list.map(g =>

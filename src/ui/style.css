@@ -55,7 +55,8 @@ dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
 .person { margin: 0 0 12px; flex: 0 0 96px } .person img { width: 96px; height: 150px; object-fit: cover; border-radius: 8px; display: block } .person button { width: 100%; padding: 0; font-size: 14px }
 
 label { display: grid; gap: 4px; font-size: 14px; color: var(--soft) } .inline { display: flex; align-items: center; gap: 8px }
-input:not([type=range]), select { min-height: 44px; width: 100%; padding: 0 10px; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px } input[type=color] { padding: 4px }
+input:not([type=range], [type=checkbox]), select { min-height: 44px; width: 100%; padding: 0 10px; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px } input[type=color] { padding: 4px }
+.paid { margin-top: 12px } .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; color: var(--ink) } .check input { width: 22px; min-height: 22px; accent-color: var(--fill) }
 .slide { grid-template-columns: 74px minmax(0, 1fr) 20px; align-items: center; min-height: 44px; color: var(--ink); font-size: 16px } input[type=range] { accent-color: var(--fill); width: 100% }
 dialog { width: min(100%, 560px); max-width: 100%; max-height: 92dvh; margin: auto auto 0; border: 0; border-radius: 18px 18px 0 0; padding: 20px 16px max(20px, env(safe-area-inset-bottom)); background: var(--bg); color: var(--ink) } dialog::backdrop { background: rgb(20 20 19 / .5) }
 form { display: grid; gap: 16px } .form-top { display: flex; gap: 14px } .form-top .grow { display: grid; gap: 10px } fieldset { border: 0; margin: 0; padding: 0 } legend { font-size: 14px; color: var(--soft); padding: 0 0 6px }

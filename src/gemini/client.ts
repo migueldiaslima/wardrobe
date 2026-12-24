@@ -1,7 +1,7 @@
 // The only file that talks to Google. Model ids change often, so they live here.
 export const MODELS = {
-  /** Reads a garment photo into structured fields. Has a free tier. */
-  tag: 'gemini-2.5-flash-lite',
+  /** Reads a garment photo into structured fields. Free tier. New keys cannot use gemini-2.5-flash-lite. */
+  tag: 'gemini-3.5-flash-lite',
   /** Try-on stills. Paid only, about $0.034 at 1K and $0.050 at 2K */
   image: 'gemini-nano-banana-3',
   /** Turning clip. Paid only, about $0.07 per second at 720p */

@@ -209,12 +209,13 @@ function SettingsView({ settings, save, garments, restored, clearAll }: {
       {OCCASIONS.map(o => <label className="slide" key={o}><span>{cap(o)}</span>
         <input id={`w-${o}`} type="range" min="0" max="7" value={settings.weights[o]} onChange={e => save({ ...settings, weights: { ...settings.weights, [o]: +e.target.value } })} /><output>{settings.weights[o]}</output></label>)}
     </section>
-    {!PREVIEW && <><section className="panel"><h2>Photos of you</h2><p>Full body from the front first, then three-quarter, then face. They leave this phone only when you press Try on, and go only to Google.</p>
+    {!PREVIEW && <><section className="panel"><h2>Photos of you</h2><p>Full body from the front first, then three-quarter, then face. They leave this phone only when you send them for a try-on.</p>
       <div className="scroller">{settings.personImageIds.map(id => <Person key={id} id={id} onRemove={() => { store.removeBlob(id); save({ ...settings, personImageIds: settings.personImageIds.filter(x => x !== id) }) }} />)}</div>
       <PhotoButton main multiple onPhotos={addPerson}>Add photos of me</PhotoButton>
     </section>
-    <section className="panel"><h2>Gemini API key</h2><p>Kept in this browser and left out of backups. Set a spend limit on it in Google AI Studio.</p>
+    <section className="panel"><h2>Gemini API key</h2><p>Reads your clothes photos. A key from a project without billing is free and cannot be charged. It stays in this browser and is left out of backups.</p>
       <label>Key<input id="api-key" type="password" autoComplete="off" value={settings.geminiKey} onChange={e => save({ ...settings, geminiKey: e.target.value.trim() })} /></label>
+      <label className="check"><input id="allow-paid" type="checkbox" checked={!!settings.allowPaid} onChange={e => save({ ...settings, allowPaid: e.target.checked })} />Allow paid try-on through the API</label>
     </section>
     <section className="panel"><h2>Backup</h2><p>One file with every piece and photo. Clearing browser data deletes the wardrobe, so keep a copy.</p>
       <div className="row"><button onClick={backup}>Save backup</button><button onClick={() => file.current?.click()}>Restore</button>

@@ -35,7 +35,7 @@ price: only if a price tag or web price is visible, number only.`
 export async function tagGarment(photo: Blob, key: string): Promise<Tags> {
   const data = await post(`models/${MODELS.tag}:generateContent`, key, {
     contents: [{ parts: [{ text: PROMPT }, await imagePart(photo)] }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },
+    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA },
   })
   const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('')
   if (!text) throw new GeminiError('Google returned no description for this photo.')

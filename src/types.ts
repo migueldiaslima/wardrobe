@@ -91,4 +91,6 @@ export interface Settings {
   geminiKey: string
   weights: Weights
   personImageIds: string[]
+  /** Off by default. Stills and clips through the API cost money. */
+  allowPaid?: boolean
 }
