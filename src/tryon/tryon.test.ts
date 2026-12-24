@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEMO } from '../engine/demo'
 import { clean } from '../vision/tag'
-import { lookKey, tryOn, tryOnPrompt, turnaround } from './tryon'
+import { lookKey, lookKeys, tryOn, tryOnPrompt, turnaround } from './tryon'
 
 const png = () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
 const reply = (body: unknown, status = 200) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })))
@@ -30,6 +30,12 @@ describe('try-on', () => {
     expect((await turnaround(png(), 'k')).type).toBe('video/mp4')
   })
   it('caches per outfit, whatever the order', () => expect(lookKey(['a', 'b'], ['p'], '1K')).toBe(lookKey(['b', 'a'], ['p'], '1K')))
+  it('still finds looks made with an older prompt', () => {
+    const old = lookKey(['a'], ['p'], '1K', 1)
+    const keys = lookKeys(['a'], ['p'], '2K', 3)
+    expect(keys[0]).toBe(lookKey(['a'], ['p'], '2K', 3))
+    expect(keys).toContain(old)
+  })
 })
 
 it('forces model tags into the contract', () => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { store } from '../store/store'
-import { TURN, inOrder, lookKey, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
+import { TURN, inOrder, lookKey, lookKeys, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
 import { pastedPicture, saveStill, setWaiting, waitingLook, type Waiting } from '../tryon/looks'
 import { Pic } from './parts'
 
@@ -9,20 +9,29 @@ const ORDER: [Slot, string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Co
 
 const copy = (text: string) => navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('No clipboard'))
 
-/** Reloads when `stamp` changes, because a new picture replaces the old one under the same key. */
-function useLook(key: string, stamp: number): { still?: string; turn?: string } {
-  const [look, setLook] = useState<{ key?: string; still?: string; turn?: string }>({})
+interface Shown { key?: string; still?: string; turn?: string }
+
+/** Shows the first key that has a picture. Reloads when `stamp` changes, because a new picture replaces the old one under the same key. */
+function useLook(keys: string[], stamp: number): Shown {
+  const [look, setLook] = useState<Shown & { asked?: string }>({})
+  const asked = keys.join('|')
   useEffect(() => {
     let live = true, made: string[] = []
-    Promise.all([store.blob(key), store.blob(key + ':turn')]).then(blobs => {
+    async function load() {
+      let found: string | undefined, blobs: (Blob | undefined)[] = []
+      for (const k of keys) {
+        const b = await store.blob(k)
+        if (b) { found = k; blobs = [b, await store.blob(k + ':turn')]; break }
+      }
       if (!live) return
       const [still, turn] = blobs.map(b => b && URL.createObjectURL(b))
       made = [still, turn].filter((u): u is string => !!u)
-      setLook({ key, still, turn })
-    })
+      setLook({ asked, key: found, still, turn })
+    }
+    load()
     return () => { live = false; made.forEach(u => URL.revokeObjectURL(u)) }
-  }, [key, stamp])
-  return look.key === key ? look : {}
+  }, [asked, stamp])
+  return look.asked === asked ? look : {}
 }
 
 export function TryOn({ garments, settings, wear, setWear, goSettings }: {
@@ -36,7 +45,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   const on = garments.filter(g => wear.includes(g.id))
   const noPhoto = on.filter(g => !g.imageId)
   const key = lookKey(on.map(g => g.id), settings.personImageIds, size)
-  const { still, turn } = useLook(key, stamp)
+  const { key: shown, still, turn } = useLook(lookKeys(on.map(g => g.id), settings.personImageIds, size), stamp)
   const [waiting, setWait] = useState<Waiting>()
   useEffect(() => {
     let live = true
@@ -64,7 +73,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     await store.removeBlob(key + ':turn')
   })
   const spin = () => run('Filming the turn, this can take a few minutes', async () => {
-    await store.saveBlob(await turnaround((await store.blob(key))!, settings.geminiKey), key + ':turn')
+    await store.saveBlob(await turnaround((await store.blob(shown!))!, settings.geminiKey), shown + ':turn')
   })
 
   const paid = !!settings.allowPaid && !!settings.geminiKey
@@ -92,7 +101,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   })
   const bringStill = (f?: File) => f && run('Saving the picture', () => saveStill(f, key))
   const paste = () => run('Saving the picture', async () => saveStill(await pastedPicture(), key))
-  const bringClip = (f?: File) => f && run('Saving the clip', async () => { await store.saveBlob(f, key + ':turn') })
+  const bringClip = (f?: File) => f && shown && run('Saving the clip', async () => { await store.saveBlob(f, shown + ':turn') })
   return <>
     <header><h1>Try on</h1></header>
     <div className="stage" aria-live="polite">
