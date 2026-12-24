@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { store } from '../store/store'
 import { TURN, inOrder, lookKey, lookKeys, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
-import { keepStill, pastedPicture, rivals, saveStill, savedLooks, setWaiting, waitingLook, type Look, type Waiting } from '../tryon/looks'
+import { deleteLook, keepStill, pastedPicture, rivals, saveStill, savedLooks, setWaiting, waitingLook, type Look, type Waiting } from '../tryon/looks'
 import { Pic, useBlobUrl } from './parts'
 
 const ORDER: [Slot, string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
@@ -42,6 +42,17 @@ function Side({ id, name }: { id: string; name: string }) {
   </figure>
 }
 
+function Saved({ look, text, onOpen, onDelete }: { look: Look; text: string; onOpen: () => void; onDelete: () => void }) {
+  const url = useBlobUrl(look.key)
+  const [sure, setSure] = useState(false)
+  return <figure style={{ margin: 0, display: 'grid', gap: 6, alignContent: 'start' }}>
+    <button onClick={onOpen} aria-label={`Open ${text}`} style={{ padding: 0, border: 0, aspectRatio: '9 / 16', overflow: 'hidden', background: 'var(--card)' }}>
+      {url && <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />}</button>
+    <figcaption>{text}{look.at > 0 && <small className="fine" style={{ display: 'block', margin: 0 }}>{new Date(look.at).toLocaleDateString()}</small>}</figcaption>
+    <button className="danger" onClick={() => (sure ? onDelete() : setSure(true))} onBlur={() => setSure(false)}>{sure ? 'Tap again to delete' : 'Delete'}</button>
+  </figure>
+}
+
 export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   garments: Garment[]; settings: Settings; wear: string[]; setWear: (ids: string[]) => void; goSettings: () => void
 }) {
@@ -53,7 +64,11 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   const on = garments.filter(g => wear.includes(g.id))
   const noPhoto = on.filter(g => !g.imageId)
   const key = lookKey(on.map(g => g.id), settings.personImageIds, size)
-  const { key: shown, still, turn } = useLook(lookKeys(on.map(g => g.id), settings.personImageIds, size), stamp)
+  // A look opened from the gallery stays on screen even if a piece or a photo of you was removed since.
+  const [opened, setOpened] = useState<{ key: string; wear: string }>()
+  const pinned = opened?.wear === wear.join() ? opened.key : undefined
+  const { key: shown, still, turn } = useLook(pinned ? [pinned] : lookKeys(on.map(g => g.id), settings.personImageIds, size), stamp)
+  const [gallery, setGallery] = useState(false)
   const [waiting, setWait] = useState<Waiting>()
   useEffect(() => {
     let live = true
@@ -73,6 +88,11 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   const mineLook = looks.find(l => l.key === shown)
   const others = mineLook ? rivals(mineLook, looks) : []
   const rival = others.find(o => o.look.key === versus)
+  const open = (l: Look) => {
+    const ids = l.ids.filter(id => garments.some(g => g.id === id))
+    setOpened({ key: l.key, wear: ids.join() }); setWear(ids); setVersus(undefined); scrollTo(0, 0)
+  }
+  const drop = (l: Look) => run('Deleting', async () => { await deleteLook(l.key); if (opened?.key === l.key) setOpened(undefined) })
   const nameIn = (l: Look, id: string) => garments.find(g => g.id === id)?.name ?? l.names[id] ?? 'Removed piece'
 
   const toggle = (g: Garment) => setWear(wear.includes(g.id) ? wear.filter(x => x !== g.id)
@@ -86,6 +106,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     const person = (await Promise.all(settings.personImageIds.map(store.blob))).filter((b): b is Blob => !!b)
     const items = await Promise.all(on.map(async garment => ({ garment, image: (await store.blob(garment.imageId!))! })))
     await keepStill(await tryOn({ person, garments: items, size }, settings.geminiKey), key, names)
+    setOpened(undefined)
   })
   const spin = () => run('Filming the turn, this can take a few minutes', async () => {
     await store.saveBlob(await turnaround((await store.blob(shown!))!, settings.geminiKey), shown + ':turn')
@@ -114,8 +135,9 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       if ((e as Error).name !== 'AbortError') throw e
     }
   })
-  const bringStill = (f?: File) => f && run('Saving the picture', () => saveStill(f, key, names))
-  const paste = () => run('Saving the picture', async () => saveStill(await pastedPicture(), key, names))
+  const save = async (picture: Blob) => { await saveStill(picture, key, names); setOpened(undefined) }
+  const bringStill = (f?: File) => f && run('Saving the picture', () => save(f))
+  const paste = () => run('Saving the picture', async () => save(await pastedPicture()))
   const bringClip = (f?: File) => f && shown && run('Saving the clip', async () => { await store.saveBlob(f, shown + ':turn') })
   return <>
     <header><h1>Try on</h1></header>
@@ -160,5 +182,10 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       return list.length > 0 && <section key={slot}><h3>{label}</h3><div className="scroller">{list.map(g =>
         <button key={g.id} className="hang small" aria-pressed={wear.includes(g.id)} onClick={() => toggle(g)}><Pic g={g} /><span>{g.name}</span></button>)}</div></section>
     })}
+    {looks.length > 0 && <section style={{ marginTop: 28 }}>
+      <button aria-expanded={gallery} onClick={() => setGallery(!gallery)}>{gallery ? 'Hide saved looks' : `Saved looks (${looks.length})`}</button>
+      {gallery && <div className="two" style={{ marginTop: 14 }}>{looks.map(l =>
+        <Saved key={l.key + l.at} look={l} text={l.ids.map(id => nameIn(l, id)).join(', ')} onOpen={() => open(l)} onDelete={() => drop(l)} />)}</div>}
+    </section>}
   </>
 }

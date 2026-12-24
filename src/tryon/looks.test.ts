@@ -9,7 +9,7 @@ vi.mock('../store/store', () => ({ store: {
 vi.mock('idb-keyval', () => ({ keys: async () => [...db.keys()] }))
 vi.mock('../vision/image', () => ({ shrink: async (b: Blob) => b }))
 import { lookKey } from './tryon'
-import { pastedPicture, receiveLook, rivals, saveStill, savedLooks, setWaiting, waitingLook } from './looks'
+import { deleteLook, pastedPicture, receiveLook, rivals, saveStill, savedLooks, setWaiting, waitingLook } from './looks'
 
 const pic = new Blob(['x'], { type: 'image/png' })
 beforeEach(() => { db.clear(); vi.unstubAllGlobals() })
@@ -46,6 +46,14 @@ it('lists looks newest first, with older ones that were never indexed', async ()
   const all = await savedLooks()
   expect(all.map(l => l.key)).toEqual([fresh, old])
   expect(all[0]).toMatchObject({ ids: ['a', 'c'], names: { c: 'Jeans' }, people: 'img:p1,img:p2' })
+})
+it('deletes the still, the clip and the entry', async () => {
+  const gone = lookKey(['a'], ['p'], '1K'), kept = lookKey(['b'], ['p'], '1K')
+  await saveStill(pic, gone, {}); await saveStill(pic, kept, {})
+  db.set(gone + ':turn', pic)
+  await deleteLook(gone)
+  expect((await savedLooks()).map(l => l.key)).toEqual([kept])
+  expect([...db.keys()].some(k => k.startsWith(gone))).toBe(false)
 })
 it('compares only the same person with one piece swapped', () => {
   const look = (ids: string[], people = 'p') => ({ key: ids.join(), ids, people, names: {}, at: 0 })

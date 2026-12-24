@@ -68,6 +68,12 @@ export async function keepStill(still: Blob, key: string, names: Names): Promise
   await writeIndex({ ...(await readIndex()), [key]: { names, at: Date.now() } })
 }
 
+export async function deleteLook(key: string): Promise<void> {
+  const { [key]: _, ...rest } = await readIndex()
+  await writeIndex(rest)
+  await Promise.all([store.removeBlob(key), store.removeBlob(key + ':turn')])
+}
+
 /** Saves a picture made elsewhere as the still of a look. */
 export async function saveStill(picture: Blob, key: string, names: Names): Promise<void> {
   const still = await shrink(picture, 2048).catch(() => { throw new Error('Could not read this picture.') })
