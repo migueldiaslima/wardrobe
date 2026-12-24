@@ -50,7 +50,6 @@ export async function tagGarment(photo: Blob, key: string): Promise<Tags> {
   const data = await post(`models/${MODELS.tag}:generateContent`, key, {
     contents: [{ parts: [{ text: TAG_PROMPT }, await imagePart(photo)] }],
     generationConfig: {
-      temperature: 0.1,
       responseMimeType: 'application/json',
       responseSchema: TAG_SCHEMA,
     },
@@ -79,8 +78,9 @@ function parsePrice(v: unknown): number | undefined {
   if (typeof v === 'string') {
     const cleaned = v.replace(/[^0-9.,]/g, '').trim()
     if (!cleaned) return undefined
-    // Handle European decimal comma like "39,95" when there is no dot
-    const normalized = cleaned.includes('.') ? cleaned.replace(/,/g, '') : cleaned.replace(',', '.')
+    // The last separator followed by one or two digits is the decimal one: 39,95 and 1.299,00 and 1,299.00
+    const m = /^(.*)[.,](\d{1,2})$/.exec(cleaned)
+    const normalized = m ? `${m[1].replace(/[.,]/g, '')}.${m[2]}` : cleaned.replace(/[.,]/g, '')
     const n = Number(normalized)
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : undefined
   }

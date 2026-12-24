@@ -8,7 +8,7 @@ const reply = (body: unknown, status = 200) =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe('tagGarment and clean', () => {
-  it('sends the prompt, schema, low temperature, and image', async () => {
+  it('sends the prompt, schema and image, without the deprecated temperature', async () => {
     const raw = {
       name: 'Navy crew sweater',
       slot: 'mid',
@@ -28,7 +28,7 @@ describe('tagGarment and clean', () => {
     const body = JSON.parse((fetch as any).mock.calls[0][1].body)
     expect(body.contents[0].parts[0].text).toBe(TAG_PROMPT)
     expect(body.generationConfig.responseSchema).toEqual(TAG_SCHEMA)
-    expect(body.generationConfig.temperature).toBeLessThanOrEqual(0.2)
+    expect(body.generationConfig).not.toHaveProperty('temperature')
   })
 
   it('throws a clear error when Google returns empty content', async () => {
@@ -55,4 +55,9 @@ describe('tagGarment and clean', () => {
       seasons: ['warm', 'cold'],
     })
   })
+})
+
+it('reads prices in European and English notation', () => {
+  const price = (p: string) => clean({ price: p }).price
+  expect([price('39,95 EUR'), price('1.299,00'), price('1,299.00'), price('25')]).toEqual([39.95, 1299, 1299, 25])
 })

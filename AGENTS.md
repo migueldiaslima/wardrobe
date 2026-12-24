@@ -29,6 +29,14 @@ Static web app, no server. React, TypeScript, Vite. Data and photos stay in the 
 9. If you cannot open a pull request from your machine, push the branch and say so. The orchestrator opens it.
 10. Stuck for more than 10 minutes: push what works, describe the blocker in the pull request, move to the next item.
 
+## Who decides
+Never ask Miguel questions and never wait for his answer. He talks only to the orchestrator.
+- You choose anything inside your own files. Take the simplest option that fits the brief and say what you chose.
+- Put questions for the orchestrator in the pull request text under `For the orchestrator`, with the default you went ahead with. Keep working.
+- Answers come as pull request comments and as commits on `main`. Fetch `main` before each new item.
+- Later items go on stacked branches (`c-app-2`, `c-app-3`), one pull request each, pushed as soon as they pass. The orchestrator merges in order with merge commits, never squash.
+- When the brief is finished, stop with a three line summary. Do not offer choices.
+
 ## Scoring model
 - An outfit is top + bottom + shoes, plus one layer in cold weather. Every pair must score at least 0.45 on colour, dress level and pattern.
 - Outfits are weighted by how different they are from each other, so a duplicate adds almost nothing.

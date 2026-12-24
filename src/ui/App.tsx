@@ -116,7 +116,7 @@ export function App() {
           onTry={ids => { setWear(ids); setTab('Try on'); scrollTo(0, 0) }} />}
         {tab === 'Try on' && <TryOn garments={all} settings={settings} wear={wear} setWear={setWear} goSettings={() => setTab('Settings')} />}
         {tab === 'Settings' && <SettingsView settings={settings} save={saveSettings} garments={all}
-          restored={r => { setGarments(r.garments); setSettings(r.settings) }} clearAll={() => save([])} />}
+          restored={r => { show(r.garments); setSettings(r.settings) }} clearAll={() => save([])} />}
       </main>
       <nav>{TABS.map(t => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => { setTab(t); scrollTo(0, 0) }}>{t}</button>)}</nav>
       {draft && <GarmentForm key={draft.g.id} value={draft.g} note={draft.note} onClose={() => setDraft(undefined)}
