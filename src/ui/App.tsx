@@ -19,8 +19,10 @@ const TABS = ['Wardrobe', 'Outfits', 'Shop', 'Try on', 'Settings'] as const
 type Tab = (typeof TABS)[number]
 type Draft = { g: Garment; note?: string; isNew: boolean }
 
-// Needed for sharing screenshots to the app
+// Offline use and screenshots shared to the app
 if (!PREVIEW && import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(() => {})
+// Asks the browser not to throw the wardrobe away when the phone runs low on space
+navigator.storage?.persist?.().catch(() => {})
 
 const blank = (status: Garment['status']): Garment => ({
   id: uid(), name: '', slot: 'top', kind: '', color: '#3b3d41', pattern: 'solid', formality: 3, fit: 'regular',
@@ -105,7 +107,7 @@ export function App() {
         const g: Garment = { ...blank(status), imageId: await store.saveBlob(photo), createdAt: Date.now() + i }
         try { Object.assign(g, await tagGarment(photo, settings.geminiKey)) }
         catch (e) {
-          failed = (e as Error).message; notes[g.id] = `${failed} Describe this one yourself.`
+          failed = navigator.onLine ? (e as Error).message : 'No signal, so the photo was not read. The verdict still works.'; notes[g.id] = `${failed} Describe this one yourself.`
           g.name = `Piece ${latest.current.length + 1}`; g.kind = 'garment'
         }
         added.push(g)
