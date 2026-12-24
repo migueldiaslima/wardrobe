@@ -7,6 +7,7 @@ import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
 import { shrink } from '../vision/image'
 import { tagGarment } from '../vision/tag'
+import { Compare, VERDICT } from './Compare'
 import { GarmentForm } from './GarmentForm'
 import { Outfits } from './Outfits'
 import { TryOn } from './TryOn'
@@ -157,6 +158,7 @@ export function App() {
         {tab === 'Shop' && <Shop owned={owned} reading={shopping} candidates={candidates} settings={settings} picked={picked} setPicked={setPicked}
           onPhotos={f => addPhotos(f, 'candidate')} onNew={() => setDraft({ g: blank('candidate'), isNew: true })}
           onEdit={g => setDraft({ g, isNew: false })}
+          onPrice={(g, price) => save(latest.current.map(x => (x.id === g.id ? { ...x, price } : x)))}
           onBought={g => save(all.map(x => (x.id === g.id ? { ...x, status: 'owned' } : x)))} onDrop={remove}
           onTry={tryLook} />}
         {tab === 'Try on' && <TryOn garments={all} settings={settings} wear={wear} setWear={setWear} goSettings={() => setTab('Settings')} />}
@@ -222,14 +224,19 @@ function Wardrobe({ owned, settings, onPhotos, onOpen, onNew }: {
   </>
 }
 
-const VERDICT = { buy: 'Buy it', maybe: 'Think about it', skip: 'Skip it' }
-
-function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhotos, onNew, onEdit, onBought, onDrop, onTry }: {
+function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhotos, onNew, onEdit, onPrice, onBought, onDrop, onTry }: {
   owned: Garment[]; reading: boolean; candidates: Garment[]; settings: Settings; picked: string; setPicked: (id: string) => void
-  onPhotos: (f: FileList | null) => void; onNew: () => void; onEdit: (g: Garment) => void; onBought: (g: Garment) => void; onDrop: (g: Garment) => void; onTry: (ids: string[]) => void
+  onPhotos: (f: FileList | null) => void; onNew: () => void; onEdit: (g: Garment) => void; onPrice: (g: Garment, price?: number) => void; onBought: (g: Garment) => void; onDrop: (g: Garment) => void; onTry: (ids: string[]) => void
 }) {
   const c = candidates.find(g => g.id === picked) ?? candidates[0]
   const r = useMemo(() => (c ? evaluatePurchase(owned, c, settings.weights) : undefined), [c, owned, settings.weights])
+  // Ids being compared, or undefined for the single verdict
+  const [versus, setVersus] = useState<string[]>()
+  const compared = useMemo(() => candidates.filter(g => versus?.includes(g.id)), [candidates, versus])
+  const tap = (id: string) => versus
+    ? setVersus(versus.includes(id) ? versus.filter(x => x !== id) : [...versus, id].slice(-3))
+    : setPicked(id)
+  const compare = () => setVersus(versus ? undefined : [c, ...[...candidates].reverse().filter(g => g !== c)].slice(0, 3).map(g => g!.id))
   const next = useMemo(() => suggest(owned, settings.weights), [owned, settings.weights])
   return <>
     <header>
@@ -237,9 +244,12 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
       <div className="row"><PhotoButton main onPhotos={onPhotos}>Photo or screenshot</PhotoButton><button onClick={onNew}>Describe it</button></div>
     </header>
     {candidates.length > 1 && <div className="scroller tabs">{candidates.map(g =>
-      <button key={g.id} className="hang small" aria-pressed={g.id === c?.id} onClick={() => setPicked(g.id)}><Pic g={g} /><span>{g.name}</span></button>)}</div>}
+      <button key={g.id} className="hang small" aria-pressed={versus ? versus.includes(g.id) : g.id === c?.id} onClick={() => tap(g.id)}><Pic g={g} /><span>{g.name}</span></button>)}</div>}
+    {candidates.length > 1 && <button className="versus" onClick={compare}>{versus ? 'Back to one' : 'Compare'}</button>}
+    {versus && !reading && <Compare owned={owned} pieces={compared} weights={settings.weights} onPrice={onPrice}
+      onOpen={id => { setPicked(id); setVersus(undefined); scrollTo(0, 0) }} />}
     {/* The last verdict would read as the answer for the new photo */}
-    {!reading && r && c && <section className={`report ${r.verdict}`}>
+    {!versus && !reading && r && c && <section className={`report ${r.verdict}`}>
       <div className="verdict"><div className="hang big"><Pic g={c} /></div>
         <div className="grow"><h2>{VERDICT[r.verdict]}</h2>
           <p>{r.reasons.join(' ')}</p></div></div>
