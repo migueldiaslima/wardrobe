@@ -59,6 +59,9 @@ input:not([type=range], [type=checkbox]), select { min-height: 44px; width: 100%
 .paid { margin-top: 12px } .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; color: var(--ink) } .check input { width: 22px; min-height: 22px; accent-color: var(--fill) }
 .slide { grid-template-columns: 74px minmax(0, 1fr) 20px; align-items: center; min-height: 44px; color: var(--ink); font-size: 16px } input[type=range] { accent-color: var(--fill); width: 100% }
 dialog { width: min(100%, 560px); max-width: 100%; max-height: 92dvh; margin: auto auto 0; border: 0; border-radius: 18px 18px 0 0; padding: 20px 16px max(20px, env(safe-area-inset-bottom)); background: var(--bg); color: var(--ink) } dialog::backdrop { background: rgb(20 20 19 / .5) }
+/* Stays under the thumb while the tags scroll */
+.actions { position: sticky; bottom: calc(-1 * max(20px, env(safe-area-inset-bottom))); margin-bottom: calc(-1 * max(20px, env(safe-area-inset-bottom))); padding: 10px 0 max(20px, env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line) }
+.waiting { width: 100%; margin-bottom: 18px }
 form { display: grid; gap: 16px } .form-top { display: flex; gap: 14px } .form-top .grow { display: grid; gap: 10px } fieldset { border: 0; margin: 0; padding: 0 } legend { font-size: 14px; color: var(--soft); padding: 0 0 6px }
 .chips { display: flex; flex-wrap: wrap; gap: 6px } .chips button { padding: 0 13px } .chips [aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink) } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 nav { position: fixed; inset: auto 0 0; z-index: 9; display: flex; justify-content: center; background: var(--bg); border-top: 1px solid var(--line); padding: 4px 8px max(6px, env(safe-area-inset-bottom)) }
