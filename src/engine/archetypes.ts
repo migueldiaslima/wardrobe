@@ -9,7 +9,7 @@ const day: Occasion[] = ['work', 'casual']
 const all: Occasion[] = ['work', 'casual', 'evening']
 
 const ROWS: Row[] = [
-  ['t-shirt', 'top', 2, ['casual', 'work'], both, { white: '#f4f3ef', black: '#1b1b1d', navy: '#232f46', olive: '#5d6146' }],
+  ['t-shirt', 'top', 2, all, both, { white: '#f4f3ef', black: '#1b1b1d', navy: '#232f46', olive: '#5d6146' }],
   ['polo', 'top', 3, day, ['warm'], { white: '#f2f1ec', navy: '#232f46', burgundy: '#5e2430' }],
   ['oxford shirt', 'top', 4, all, both, { white: '#f5f5f2', 'light blue': '#b9cde3' }],
   ['linen shirt', 'top', 3, all, ['warm'], { white: '#f3f0e8', sage: '#a3ad94' }],
@@ -22,6 +22,7 @@ const ROWS: Row[] = [
   ['puffer jacket', 'outer', 2, day, ['cold'], { black: '#1b1b1d', olive: '#5d6146' }],
   ['straight jeans', 'bottom', 2.5, all, both, { indigo: '#2f3e57', black: '#1f1f21', 'light wash': '#8fa6bf' }],
   ['chinos', 'bottom', 3.5, all, both, { beige: '#c9b594', navy: '#232f46', olive: '#5d6146' }],
+  ['linen trousers', 'bottom', 3.5, all, ['warm'], { white: '#f1eee6', navy: '#232f46' }],
   ['tailored trousers', 'bottom', 4, ['work', 'evening'], both, { grey: '#73757a', charcoal: '#37393d' }],
   ['white leather sneakers', 'shoes', 3, all, both, { white: '#f1f0ec' }],
   ['suede loafers', 'shoes', 4, all, ['warm'], { brown: '#6d4c36' }],

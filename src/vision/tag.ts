@@ -67,9 +67,12 @@ pattern:
 - solid: uniform colour, including normal fabric weave (denim twill, pique, linen slub, light heather/marl) or a tiny chest logo.
 - subtle: fine stripes, pinstripes, micro-check, herringbone, houndstooth, cable knit, ribbed texture pattern or muted small motifs.
 - bold: large or high-contrast prints, graphics, slogans, wide stripes, tartan/plaid, floral, camo or strong colour-blocking.
-formality: 1 gym/sport, 2 relaxed casual (tee, hoodie, shorts, puffer), 2.5 denim/everyday casual, 3 smart casual (polo, sweater, linen shirt, clean sneakers, overshirt), 3.5 smart casual plus (chinos), 4 smart/office (oxford shirt, blazer, tailored trousers, wool coat, loafers, chelsea boots), 5 formal. Halves allowed.
+formality: 1 gym/sport, 2 relaxed casual (tee, hoodie, shorts, puffer), 2.5 denim/everyday casual (jeans, joggers, cargo), 3 smart casual (polo, sweater, linen shirt, clean sneakers, overshirt), 3.5 smart casual plus (chinos, linen trousers, and any non-denim trousers with a clean, tapered or pleated cut), 4 smart/office (oxford shirt, blazer, tailored trousers, wool coat, loafers, chelsea boots), 5 formal. Halves allowed. Never rate non-denim trousers below 3 unless they are sweatpants, joggers or cargo.
 fit: slim, regular, or loose based on cut and drape (use regular for shoes).
 occasions: every occasion it genuinely suits. work = smart-casual office (exclude gymwear and loud party pieces). casual = everyday wear. evening = dinner or night out. sport = athletic or gym wear only.
+- Plain t-shirts in any colour, without a large print: work, casual and evening, because they are worn as the base layer.
+- Jeans in good condition, carpenter jeans included: work, casual and evening. Only ripped or heavily distressed jeans are casual only.
+- Linen trousers, chinos and other neat trousers: work, casual and evening.
 seasons:
 - ["warm"] only: lightweight or summer-only pieces (shorts, linen shirt, polo, tank top, sandals, suede loafers).
 - ["cold"] only: insulating or winter pieces (sweater, hoodie, sweatshirt, cardigan, fleece, flannel shirt, wool coat, puffer, parka, boots).
