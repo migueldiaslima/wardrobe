@@ -58,7 +58,7 @@ name: 2 to 4 words, colour first, plain English, like "Navy crew sweater" or "Be
 slot:
 - top: base layer worn directly on skin (t-shirt, tank, polo, oxford shirt, dress shirt, linen shirt, flannel shirt, long-sleeve tee).
 - mid: second layer worn indoors over a top (sweater, jumper, cardigan, sweatshirt, hoodie, fleece, overshirt, shacket, blazer, waistcoat).
-  Sweatshirts are always mid, with or without a hood, zip or print. Signs of a sweatshirt or sweater: thick or brushed fabric, ribbed cuffs and hem, visible knit. A long sleeve alone does not make a piece a top.
+  Sweatshirts are always mid, with or without a hood, zip or print. Signs of a sweatshirt or sweater: thick or brushed fabric, ribbed cuffs and hem, visible knit. A long sleeve alone does not make a piece a top. If you cannot tell whether a long-sleeve piece without a shirt collar is thin or thick, choose mid.
 - outer: outdoor coat or weather jacket (wool coat, trench, parka, puffer, down jacket, rain jacket, bomber, leather jacket, denim jacket, field jacket).
 - bottom: trousers, jeans, chinos, shorts, joggers, sweatpants, skirt.
 - shoes: sneakers, trainers, boots, loafers, derbies, oxfords, sandals.
