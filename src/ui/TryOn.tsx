@@ -2,10 +2,28 @@ import { useEffect, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { store } from '../store/store'
 import { TURN, inOrder, lookKey, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
-import { shrink } from '../vision/image'
-import { Pic, useBlobUrl } from './parts'
+import { pastedPicture, saveStill, setWaiting, waitingLook, type Waiting } from '../tryon/looks'
+import { Pic } from './parts'
 
 const ORDER: [Slot, string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
+
+const copy = (text: string) => navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('No clipboard'))
+
+/** Reloads when `stamp` changes, because a new picture replaces the old one under the same key. */
+function useLook(key: string, stamp: number): { still?: string; turn?: string } {
+  const [look, setLook] = useState<{ key?: string; still?: string; turn?: string }>({})
+  useEffect(() => {
+    let live = true, made: string[] = []
+    Promise.all([store.blob(key), store.blob(key + ':turn')]).then(blobs => {
+      if (!live) return
+      const [still, turn] = blobs.map(b => b && URL.createObjectURL(b))
+      made = [still, turn].filter((u): u is string => !!u)
+      setLook({ key, still, turn })
+    })
+    return () => { live = false; made.forEach(u => URL.revokeObjectURL(u)) }
+  }, [key, stamp])
+  return look.key === key ? look : {}
+}
 
 export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   garments: Garment[]; settings: Settings; wear: string[]; setWear: (ids: string[]) => void; goSettings: () => void
@@ -18,14 +36,19 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   const on = garments.filter(g => wear.includes(g.id))
   const noPhoto = on.filter(g => !g.imageId)
   const key = lookKey(on.map(g => g.id), settings.personImageIds, size)
-  const [ready, setReady] = useState({ still: false, turn: false })
+  const { still, turn } = useLook(key, stamp)
+  const [waiting, setWait] = useState<Waiting>()
   useEffect(() => {
     let live = true
-    Promise.all([store.blob(key), store.blob(key + ':turn')]).then(([a, b]) => live && setReady({ still: !!a, turn: !!b }))
+    waitingLook().then(w => {
+      if (!live) return
+      setWait(w)
+      // Back from Gemini after Android closed the app: show the outfit that was sent.
+      if (w && !wear.length) setWear(w.ids)
+    })
     return () => { live = false }
-  }, [key, stamp])
-  const still = useBlobUrl(ready.still ? key : undefined)
-  const turn = useBlobUrl(ready.turn ? key + ':turn' : undefined)
+  }, [stamp])
+  const sent = waiting?.key === key
 
   const toggle = (g: Garment) => setWear(wear.includes(g.id) ? wear.filter(x => x !== g.id)
     : [...wear.filter(id => garments.find(x => x.id === id)?.slot !== g.slot), g.id])
@@ -57,14 +80,18 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     const ids = [...settings.personImageIds, ...worn.map(g => g.imageId!)]
     const blobs = await Promise.all(ids.map(store.blob))
     const files = blobs.flatMap((b, i) => (b ? [new File([b], `image-${i + 1}.jpg`, { type: b.type || 'image/jpeg' })] : []))
-    await navigator.clipboard.writeText(text).catch(() => undefined)
-    if (!navigator.canShare?.({ files })) throw new Error('This browser cannot share photos. The prompt is copied: open Gemini, attach the photos in order and paste it.')
-    try { await navigator.share({ files, text }) } catch (e) { if ((e as Error).name !== 'AbortError') throw e }
+    const copied = await copy(text).then(() => true, () => false)
+    const before = await waitingLook()
+    const w = { key, ids: worn.map(g => g.id), at: Date.now() }
+    await setWaiting(w); setWait(w)
+    if (!navigator.canShare?.({ files })) throw new Error(`This browser cannot share photos. ${copied ? 'The prompt is copied: open' : 'Open'} Gemini, attach the photos in order and ${copied ? 'paste it' : 'use the prompt from Copy prompt'}.`)
+    try { await navigator.share({ files, text }) } catch (e) {
+      await setWaiting(before); setWait(before)
+      if ((e as Error).name !== 'AbortError') throw e
+    }
   })
-  const bringStill = (f?: File) => f && run('Saving the picture', async () => {
-    await store.saveBlob(await shrink(f, 2048), key)
-    await store.removeBlob(key + ':turn')
-  })
+  const bringStill = (f?: File) => f && run('Saving the picture', () => saveStill(f, key))
+  const paste = () => run('Saving the picture', async () => saveStill(await pastedPicture(), key))
   const bringClip = (f?: File) => f && run('Saving the clip', async () => { await store.saveBlob(f, key + ':turn') })
   return <>
     <header><h1>Try on</h1></header>
@@ -78,21 +105,25 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     {setup.length > 0 && <p className="note">Try-on needs {setup.join(' and ')}. <button className="link" onClick={goSettings}>Open Settings</button></p>}
     {noPhoto.length > 0 && <p className="note">No photo yet: {noPhoto.map(g => g.name).join(', ')}.</p>}
     <div className="row">
-      <button className={paid ? '' : 'main'} disabled={blocked} onClick={handOff}>Send to Gemini</button>
-      <button disabled={!!busy || !on.length} onClick={() => stillFile.current?.click()}>Add the picture</button>
-      {ready.still && <button disabled={!!busy} onClick={() => clipFile.current?.click()}>Add a clip</button>}
+      {sent && <button className="main" disabled={!!busy} onClick={paste}>Paste the picture</button>}
+      {sent && <button disabled={!!busy} onClick={() => stillFile.current?.click()}>Choose the picture</button>}
+      <button className={paid || sent ? '' : 'main'} disabled={blocked} onClick={handOff}>{sent ? 'Send again' : 'Send to Gemini'}</button>
+      {!sent && <button disabled={!!busy || !on.length} onClick={paste}>Paste</button>}
+      {!sent && <button disabled={!!busy || !on.length} onClick={() => stillFile.current?.click()}>Choose</button>}
+      {still && <button disabled={!!busy} onClick={() => clipFile.current?.click()}>Add a clip</button>}
       <input ref={stillFile} hidden type="file" accept="image/*" onChange={e => { bringStill(e.target.files?.[0]); e.target.value = '' }} />
       <input ref={clipFile} hidden type="file" accept="video/*" onChange={e => { bringClip(e.target.files?.[0]); e.target.value = '' }} />
     </div>
-    {!paid && <p className="fine">Send shares your photos in the right order and copies the prompt. Choose Gemini, paste if the text is missing, save the result, then add it here. No API cost.</p>}
+    {sent ? <p className="fine">In Gemini, copy the finished picture, come back and tap Paste the picture. If you saved it instead, tap Choose the picture.</p>
+      : !paid && <p className="fine">Sends your photos in order and copies the prompt. Choose Gemini, and paste if the text is missing. No API cost.</p>}
     {paid && <div className="row paid">
-      <button className="main" disabled={blocked} onClick={make}>{ready.still ? 'Make it again' : 'Dress me'}</button>
-      {ready.still && <button disabled={!!busy} onClick={spin}>{ready.turn ? 'Film again, $0.42' : 'Turn around, $0.42'}</button>}
+      <button className="main" disabled={blocked} onClick={make}>{still ? 'Make it again' : 'Dress me'}</button>
+      {still && <button disabled={!!busy} onClick={spin}>{turn ? 'Film again, $0.42' : 'Turn around, $0.42'}</button>}
       <label className="inline">Size<select id="t-size" value={size} onChange={e => setSize(e.target.value as '1K' | '2K')}><option value="1K">1K, about $0.04</option><option value="2K">2K, about $0.06</option></select></label>
     </div>}
-    <div className="row paid"><button disabled={!on.length} onClick={() => navigator.clipboard.writeText(tryOnPrompt(Math.max(1, settings.personImageIds.length), inOrder(on.map(garment => ({ garment }))).map(x => x.garment)))
+    <div className="row paid"><button disabled={!on.length} onClick={() => copy(tryOnPrompt(Math.max(1, settings.personImageIds.length), inOrder(on.map(garment => ({ garment }))).map(x => x.garment)))
       .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, () => setError('Could not copy.'))}>{copied ? 'Copied' : 'Copy prompt'}</button>
-      {ready.still && <button onClick={() => navigator.clipboard.writeText(TURN).then(() => setError(''), () => setError('Could not copy.'))}>Copy clip prompt</button>}</div>
+      {still && <button onClick={() => copy(TURN).then(() => setError(''), () => setError('Could not copy.'))}>Copy clip prompt</button>}</div>
     <p className="fine">Shows style and colour, not size.</p>
     {ORDER.map(([slot, label]) => {
       const list = garments.filter(g => g.slot === slot)
