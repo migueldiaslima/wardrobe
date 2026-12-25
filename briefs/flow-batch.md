@@ -12,3 +12,11 @@ The list comes from the app: Outfits, Prepare looks, "Make a batch by hand, free
 6. Download, "2K Original size". Never the sizes that say Upgrade.
 
 Stop at once at a notice about unusual activity, a limit, a check for humans, a sign-in, new terms or any price. Never work around it.
+
+## Several assistants at once
+Tried on 25 Dec 2026: 3 assistants, 22 pictures, 60 minutes, about 30,000 tokens each picture. One assistant alone: 10 pictures in 19 minutes, 18,000 tokens each. So parallel was slower.
+- The two extra projects had to borrow the photos from "Wardrobe". That choice does not stick and the order of the menu changes.
+- Tabs of the same Chrome window froze for up to 90 seconds.
+- One picture got a wrong first photo. Wait for the search result before Enter, and check the prompt bar before every picture.
+
+Use one assistant in the project Wardrobe. Look for the download message right after the click, it is gone in a few seconds.
