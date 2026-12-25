@@ -20,3 +20,5 @@ Tried on 25 Dec 2026: 3 assistants, 22 pictures, 60 minutes, about 30,000 tokens
 - One picture got a wrong first photo. Wait for the search result before Enter, and check the prompt bar before every picture.
 
 Use one assistant in the project Wardrobe. Look for the download message right after the click, it is gone in a few seconds.
+
+Second try with several, 25 Dec 2026: the photos were uploaded to every project, 3 assistants, 21 pictures in 26 minutes, no freezes, no wrong photos. About 17,000 tokens a picture in a batch of 11, 28,000 in batches of 5. So: photos in every project, 2 or 3 assistants, 10 or more outfits each.

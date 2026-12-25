@@ -1,0 +1,22 @@
+# Redesign: the showroom
+
+Status: drawn as a prototype, waiting for Miguel's approval. Nobody starts before that. The prototype holds photos of him, so it never goes into this repo.
+
+## What he chose (25 Dec 2026)
+- Digital showroom, liquid glass, fashion magazine. Not the Anthropic look of his other projects. Clean tones, clean type.
+- First screen: today's outfit on him. A line-up in depth, swipe for today's options, zoom out for the week.
+- Tap turns him, double tap shows the pieces. The ring on the floor turns him by hand.
+- The headline stands still while the outfits move. The others stand close and nearly as large.
+- One line-up never mixes cold and warm outfits.
+- Two colour styles, as a choice in Settings: sand, or taken from the outfit.
+- Phone and tablet first. Planning the week and the agent come later, "Ask" only keeps its place.
+
+## Steps
+1. Cutouts on the device: him in every look, every frame of a turn, every piece. A 4.5 MB model did it nearly as well as the 180 MB one in a first test. To prove on his phone: hair, speed, storage. This decides whether the rest is possible, so it goes first.
+2. Today: stage, line-up, turn, week, occasion and weather.
+3. Wardrobe and the piece view. Shop and the verdict.
+4. Settings, adding and checking pieces, try-on by hand, preparation list in the new style.
+5. Test on phone and tablet sizes with the old data, then switch over in one release. The old app stays online until then.
+
+## Stays as it is
+Engine, sync, spending limit, storage of pieces and looks. No server, no new cost.
