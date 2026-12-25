@@ -8,6 +8,7 @@ import { SLOTS } from './look/Board'
 import { ByHand } from './look/ByHand'
 import { Gallery, Side } from './look/Gallery'
 import { Paid } from './look/Paid'
+import { SaveFiles } from './look/SaveFiles'
 import { Stage } from './look/Stage'
 import { useLook } from './look/useLook'
 import { Pic } from './parts'
@@ -69,6 +70,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       <Side id={shown.key} name={nameIn(shown, rival.mine)} /><Side id={rival.look.key} name={nameIn(rival.look, rival.theirs)} />
     </div> : <Stage look={look} on={on} busy={busy} />}
     {coat && <p className="note">Shown without the {coat}.</p>}
+    {look && !rival && <SaveFiles look={look} busy={!!busy} run={(label, job) => run(label, () => job(setBusy))} />}
     {error && <p ref={alert} className="note bad" role="alert">{error}</p>}
     {!me && <p className="note">Try-on needs a photo of you from the front. <button className="link" onClick={goSettings}>Open Settings</button></p>}
     {noPhoto.length > 0 && <p className="note">No photo yet: {noPhoto.map(g => g.name).join(', ')}.</p>}
