@@ -5,9 +5,9 @@ import { evaluatePurchase, rankOwned, differentText, finished, scoreWardrobe, su
 import { takeShared } from '../store/share'
 import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
-import { cropImage, shrink } from '../vision/image'
+import { intake } from '../vision/intake'
+import { shrink } from '../vision/image'
 import { useSync, type Sync } from '../sync/useSync'
-import { tagGarment } from '../vision/tag'
 import { Compare, VERDICT } from './Compare'
 import { GarmentForm } from './GarmentForm'
 import { Outfits } from './Outfits'
@@ -108,17 +108,15 @@ export function App() {
     for (let i = 0; i < list.length; i++) {
       setBusy(`Reading photo ${i + 1} of ${list.length}`)
       try {
-        const photo = await shrink(list[i])
+        const { photo, tags, failure } = await intake(list[i], settings.geminiKey, status === 'candidate' ? 'shop' : 'wardrobe')
         const g: Garment = { ...blank(status), imageId: await store.saveBlob(photo), createdAt: Date.now() + i }
-        try {
-          const { cropBox, issue: _, instruction, ...tags } = await tagGarment(photo, settings.geminiKey, { mode: status === 'candidate' ? 'shop' : 'wardrobe' })
-          Object.assign(g, tags)
+        if (tags) {
+          const { cropBox: _, issue: __, instruction, ...read } = tags
+          Object.assign(g, read)
           if (instruction) notes[g.id] = `${instruction} Or correct the details here.`
-          // A shop screenshot keeps only the piece being sold
-          if (cropBox && status === 'candidate') await store.saveBlob(await cropImage(photo, cropBox), g.imageId)
-        }
-        catch (e) {
-          failed = navigator.onLine ? (e as Error).message : 'No signal, so the photo was not read. The verdict still works.'; notes[g.id] = `${failed} Describe this one yourself.`
+        } else {
+          failed = navigator.onLine ? failure?.message ?? 'The photo was not read.' : 'No signal, so the photo was not read. The verdict still works.'
+          notes[g.id] = `${failed} Describe this one yourself.`
           g.name = `Piece ${latest.current.length + 1}`; g.kind = 'garment'
         }
         added.push(g)
@@ -165,7 +163,7 @@ export function App() {
         {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
           Check {waiting.length} new {waiting.length === 1 ? 'piece' : 'pieces'}</button>}
         {tab === 'Wardrobe' && <Wardrobe owned={owned} settings={settings} onPhotos={f => addPhotos(f, 'owned')} onOpen={g => setDraft({ g, isNew: false })} onNew={() => setDraft({ g: blank('owned'), isNew: true })} />}
-        {tab === 'Outfits' && <Outfits owned={owned} weights={settings.weights} onTry={tryLook} />}
+        {tab === 'Outfits' && <Outfits owned={owned} settings={settings} onTry={tryLook} />}
         {tab === 'Shop' && <Shop owned={owned} reading={shopping} candidates={candidates} settings={settings} picked={picked} setPicked={setPicked}
           onPhotos={f => addPhotos(f, 'candidate')} onNew={() => setDraft({ g: blank('candidate'), isNew: true })}
           onEdit={g => setDraft({ g, isNew: false })}
