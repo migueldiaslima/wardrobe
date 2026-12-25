@@ -23,19 +23,42 @@ export function cropBoxToPixels(box: CropBox, imgWidth: number, imgHeight: numbe
   }
 }
 
+/** Size that keeps the proportions with the longest side at most max. Never enlarges. */
+export function fit(width: number, height: number, max: number): { width: number; height: number } {
+  const k = Math.min(1, max / Math.max(width, height))
+  return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) }
+}
+
 const decode = (file: Blob) => createImageBitmap(file, { imageOrientation: 'from-image' })
   .catch(() => { throw new Error('Could not read this photo. Try a JPEG or PNG.') })
 
+// An old phone runs out of memory with two full size photos open, so they wait for each other
+let last: Promise<unknown> = Promise.resolve()
+
+/** Draws one area of a photo, rotation applied, on a canvas no larger than max. */
+function draw(file: Blob, max: number, area: (width: number, height: number) => PixelRect): Promise<HTMLCanvasElement> {
+  const job = last.then(async () => {
+    const bmp = await decode(file)
+    try {
+      const { sx, sy, sw, sh } = area(bmp.width, bmp.height)
+      const c = Object.assign(document.createElement('canvas'), fit(sw, sh, max))
+      const x = c.getContext('2d')!
+      // The default setting turns thin stripes into noise when it shrinks
+      x.imageSmoothingQuality = 'high'
+      x.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height)
+      return c
+    } finally { bmp.close() }
+  })
+  last = job.catch(() => {})
+  return job
+}
+
+const jpeg = (c: HTMLCanvasElement, quality: number, problem: string) =>
+  new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error(problem))), 'image/jpeg', quality))
+
 /** Shrinks a photo, applies its rotation and returns a JPEG. */
 export async function shrink(file: Blob, max = 1280): Promise<Blob> {
-  const bmp = await decode(file)
-  const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
-  const c = document.createElement('canvas')
-  c.width = Math.round(bmp.width * k)
-  c.height = Math.round(bmp.height * k)
-  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
-  bmp.close()
-  return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('Could not read this photo.'))), 'image/jpeg', 0.88))
+  return jpeg(await draw(file, max, (sw, sh) => ({ sx: 0, sy: 0, sw, sh })), 0.88, 'Could not read this photo.')
 }
 
 /** Crops a garment out of a shop screenshot or model photo using its normalized CropBox. */
@@ -44,15 +67,5 @@ export async function cropImage(
   box: CropBox,
   options?: { padding?: number; max?: number },
 ): Promise<Blob> {
-  const padding = options?.padding ?? 0.04
-  const max = options?.max ?? 1280
-  const bmp = await decode(file)
-  const { sx, sy, sw, sh } = cropBoxToPixels(box, bmp.width, bmp.height, padding)
-  const k = Math.min(1, max / Math.max(sw, sh))
-  const c = document.createElement('canvas')
-  c.width = Math.max(1, Math.round(sw * k))
-  c.height = Math.max(1, Math.round(sh * k))
-  c.getContext('2d')!.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height)
-  bmp.close()
-  return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('Could not crop this photo.'))), 'image/jpeg', 0.9))
+  return jpeg(await draw(file, options?.max ?? 1280, (w, h) => cropBoxToPixels(box, w, h, options?.padding ?? 0.04)), 0.9, 'Could not crop this photo.')
 }
