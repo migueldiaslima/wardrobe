@@ -45,14 +45,19 @@ p, h2, h3, dd, figcaption, b, .chips button { overflow-wrap: anywhere }
 .report.buy h2 { color: var(--olive) } .report.skip h2 { color: var(--clay) } .report > .row { margin-top: 18px }
 dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 12px } dt { font-size: 13px; color: var(--soft) } dl > div { display: grid; align-content: space-between } dd { margin: 0; font: 500 22px/1.2 var(--serif) }
 .outfit { flex: 0 0 132px; margin: 0; padding: 12px 8px; background: var(--bg); border-radius: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-content: start }
-.outfit span { display: grid; border-radius: 6px } .outfit svg { width: 100%; height: 62px } .outfit .photo { width: 100%; height: 62px; object-fit: cover; border-radius: 6px }
+.outfit > div { height: 72px; border-radius: 10px }
 .outfit [data-new] { box-shadow: 0 0 0 2px var(--fill) } .outfit figcaption { grid-column: 1 / -1; font-size: 13px; line-height: 1.3; color: var(--soft); margin-top: 6px }
 .next { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px } .next li { display: flex; gap: 14px; align-items: center } .next .hang.small { flex-basis: 52px } .next .hang.small > svg { height: 58px } .next .bar { margin: 6px 0 4px } .next small { font-size: 14px; color: var(--soft) }
 
 .stage { position: relative; display: grid; place-items: center; height: min(66vh, 620px); background: var(--card); border-radius: 16px; overflow: hidden; margin-bottom: 14px; color: var(--soft) }
 .stage > img, .stage > video { width: 100%; height: 100%; object-fit: contain }
-.stack { position: relative; width: min(64%, 240px); aspect-ratio: 100 / 215 } .stack span { position: absolute; left: 0; right: 0 } .stack svg { width: 100%; display: block } .stack .photo { width: 60%; margin: auto; display: block; border-radius: 8px }
-.stack [data-slot=bottom] { top: 38%; left: 10%; right: 10%; z-index: 1 } .stack [data-slot=top] { top: 0; z-index: 2 } .stack [data-slot=mid] { top: -1%; z-index: 3 } .stack [data-slot=outer] { top: -2%; z-index: 4; left: -4%; right: -4% } .stack [data-slot=shoes] { bottom: -4%; left: 30%; right: 30%; z-index: 5 }
+/* The outfit laid out before there is a picture: upper pieces on the left, trousers tall on the right, shoes below them */
+.stage.pieces-only { height: auto; padding: 12px }
+.board { width: 100%; max-width: 460px; height: min(58vh, 520px); display: grid; gap: 8px; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr) }
+.board figure { margin: 0; grid-column: 1; display: grid } .board [data-slot=bottom], .board [data-slot=shoes] { grid-column: 2 }
+.board[data-n="1"] figure { grid-column: 1 / -1 }
+.tile { width: 100%; height: 100%; display: grid; place-items: center; background: #f3f1ea; border-radius: 10px; overflow: hidden }
+.tile img, .tile svg { width: 100%; height: 100%; min-height: 0; object-fit: contain; display: block } .tile svg { padding: 6px }
 .busy { position: absolute; inset: auto 12px 12px; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 10px }
 .person { margin: 0 0 12px; flex: 0 0 96px } .person img { width: 96px; height: 150px; object-fit: cover; border-radius: 8px; display: block } .person button { width: 100%; padding: 0; font-size: 14px }
 

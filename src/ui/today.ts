@@ -27,7 +27,7 @@ export function bestToday(outfits: Outfit[], day: string, limit = 3): Outfit[] {
   const picked: Outfit[] = []
   for (const gap of [2, 1]) for (const o of sorted) {
     if (picked.length >= limit) return picked
-    if (!picked.includes(o) && picked.every(p => o.items.length - shared(o, p) >= gap)) picked.push(o)
+    if (!picked.includes(o) && picked.every(p => Math.min(o.items.length, p.items.length) - shared(o, p) >= gap)) picked.push(o)
   }
   return picked
 }

@@ -19,10 +19,31 @@ export function Pic({ g }: { g: Garment }) {
   return url ? <img className="photo" src={url} alt={g.name} /> : <GarmentArt g={g} />
 }
 
+/** Colour of a photo's own background, read from its four corners. */
+function backdrop(img: HTMLImageElement): string | undefined {
+  const c = document.createElement('canvas')
+  c.width = c.height = 16
+  const x = c.getContext('2d', { willReadFrequently: true })
+  if (!x) return
+  x.drawImage(img, 0, 0, 16, 16)
+  const px = [[0, 0], [15, 0], [0, 15], [15, 15]].map(([a, b]) => x.getImageData(a, b, 1, 1).data)
+  // A cutout has clear corners and sits on the plain tile
+  if (px.some(p => p[3] < 250)) return
+  return `rgb(${[0, 1, 2].map(i => Math.round(px.reduce((s, p) => s + p[i], 0) / 4)).join(' ')})`
+}
+
+/** A whole piece on a tile in the colour of its photo, so nothing is cropped and no box shows. */
+export function Tile({ g }: { g: Garment }) {
+  const url = useBlobUrl(g.imageId)
+  const [bg, setBg] = useState<string>()
+  return <span className="tile" style={{ background: url ? bg : undefined }}>
+    {url ? <img src={url} alt={g.name} onLoad={e => setBg(backdrop(e.currentTarget))} /> : <GarmentArt g={g} />}</span>
+}
+
 export function OutfitCard({ o, mark }: { o: Outfit; mark?: string }) {
   return (
     <figure className="outfit">
-      {o.items.map(g => <span key={g.id} data-slot={g.slot} data-new={g.id === mark || undefined}><Pic g={g} /></span>)}
+      {o.items.map(g => <div key={g.id} data-new={g.id === mark || undefined}><Tile g={g} /></div>)}
       <figcaption>{o.items.filter(g => g.id !== mark).map(g => g.name).join(', ')}</figcaption>
     </figure>
   )

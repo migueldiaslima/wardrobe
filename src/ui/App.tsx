@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { DEMO, DEMO_CANDIDATES } from '../engine/demo'
-import { evaluatePurchase, rankOwned, scoreWardrobe, suggest, OCCASIONS } from '../engine/engine'
+import { evaluatePurchase, rankOwned, scoreWardrobe, suggest, varied, OCCASIONS } from '../engine/engine'
 import { takeShared } from '../store/share'
 import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
@@ -242,6 +242,7 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
 }) {
   const c = candidates.find(g => g.id === picked) ?? candidates[0]
   const r = useMemo(() => (c ? evaluatePurchase(owned, c, settings.weights) : undefined), [c, owned, settings.weights])
+  const shown = useMemo(() => varied(r?.newOutfits ?? [], 12), [r])
   // Ids being compared, or undefined for the single verdict
   const [versus, setVersus] = useState<string[]>()
   const compared = useMemo(() => candidates.filter(g => versus?.includes(g.id)), [candidates, versus])
@@ -272,9 +273,9 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
       </dl>
       <div className="cov wide"><span>Against your best possible purchase</span><Bar value={r.efficiency} label="Efficiency" /><span>{Math.round(Math.min(1, r.efficiency) * 100)}%</span></div>
       {r.newOutfits.length > 0 && <><h3>Outfits it creates</h3>
-        <div className="scroller">{r.newOutfits.slice(0, 12).map(o => <OutfitCard key={o.items.map(g => g.id).join()} o={o} mark={c.id} />)}</div></>}
+        <div className="scroller">{shown.map(o => <OutfitCard key={o.items.map(g => g.id).join()} o={o} mark={c.id} />)}</div></>}
       <div className="row">
-        <button className="main" onClick={() => onTry(r.newOutfits[0]?.items.map(g => g.id) ?? [c.id])}>Try it on</button>
+        <button className="main" onClick={() => onTry(shown[0]?.items.map(g => g.id) ?? [c.id])}>Try it on</button>
         <button onClick={() => onBought(c)}>I bought it</button><button onClick={() => onEdit(c)}>Edit</button><SureButton key={c.id} onSure={() => onDrop(c)}>Remove</SureButton>
       </div>
     </section>}

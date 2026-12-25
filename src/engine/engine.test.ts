@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_WEIGHTS as W, DEMO, DEMO_CANDIDATES } from './demo'
 import { ARCHETYPES } from './archetypes'
-import { TUNING, evaluatePurchase, outfitsFor, rankOwned, scoreWardrobe, similarity, suggest } from './engine'
+import { TUNING, evaluatePurchase, layering, outfitsFor, rankOwned, scoreWardrobe, similarity, suggest, varied } from './engine'
 import type { Garment, Occasion, Outfit, Season } from '../types'
 import { colorMatch, isNeutral } from './color'
 
 /** The plain pair by pair definition. The engine must give the same number, only faster. */
 function slowCount(outfits: Outfit[], season: Season): number {
-  const alike = (a: Outfit, b: Outfit) => a.items.reduce((z, g, k) =>
-    z * (1 - TUNING.visibility[season][g.slot] * (1 - similarity(g, b.items[k]))), 1)
+  const alike = (a: Outfit, b: Outfit) => (['top', 'mid', 'outer', 'bottom', 'shoes'] as const).reduce((z, slot) => {
+    const x = a.items.find(g => g.slot === slot), y = b.items.find(g => g.slot === slot)
+    return z * (x === y ? 1 : 1 - TUNING.visibility[season][slot] * (1 - (x && y ? similarity(x, y) : 0)))
+  }, 1)
   return outfits.reduce((s, o) => s + o.quality / outfits.reduce((c, x) => c + alike(o, x), 0), 0)
 }
 const count = (items: Garment[], occasion: Occasion, season: Season) =>
@@ -27,7 +29,7 @@ describe('colour', () => {
 describe('outfits', () => {
   it('needs top, bottom and shoes, plus a layer in the cold', () => {
     expect(outfitsFor(DEMO, 'casual', 'warm').every(o => o.items.length === 3)).toBe(true)
-    expect(outfitsFor(DEMO, 'casual', 'cold').every(o => o.items.length === 4)).toBe(true)
+    expect(outfitsFor(DEMO, 'casual', 'cold').every(o => o.items.some(g => g.slot === 'mid' || g.slot === 'outer'))).toBe(true)
     expect(outfitsFor(DEMO.filter(g => g.slot !== 'shoes'), 'casual', 'warm')).toHaveLength(0)
   })
   it('a clone adds combinations but no variety', () => {
@@ -89,5 +91,28 @@ describe('model', () => {
   })
   it('never shows coverage going down', () => {
     for (const c of [tee, floral, ...ARCHETYPES]) { const r = evaluatePurchase(DEMO, c, W); expect(r.after.total).toBeGreaterThanOrEqual(r.before.total) }
+  })
+})
+
+describe('coats', () => {
+  const coat: Garment = { ...DEMO[8], id: 'coat', name: 'Black overcoat', kind: 'wool coat', formality: 4, occasions: ['work', 'casual', 'evening'], color: '#1f1f21', status: 'candidate' }
+  it('go over a layer first, and over a bare t-shirt last', () => {
+    const list = evaluatePurchase(DEMO, coat, W).newOutfits
+    const has = (o: Outfit, s: string) => o.items.some(g => g.slot === s)
+    expect(has(list[0], 'mid')).toBe(true)
+    const bare = list.filter(o => !has(o, 'mid') && o.items[0].kind === 't-shirt'), layered = list.filter(o => has(o, 'mid'))
+    expect(bare.length).toBeGreaterThan(0)
+    expect(Math.max(...bare.map(o => o.quality))).toBeLessThan(Math.min(...layered.map(o => o.quality)))
+    expect(varied(list, 3).every(o => has(o, 'mid'))).toBe(true)
+  })
+  it('ranks a full winter outfit above one without a coat', () => {
+    const [tee, sweater, puffer] = [DEMO[0], DEMO[7], DEMO[8]]
+    expect(layering(tee, sweater, puffer)).toBeGreaterThan(layering(tee, sweater, null))
+    expect(layering(tee, null, puffer)).toBeGreaterThan(layering(tee, null, coat))
+    expect(layering(tee, null, null)).toBe(0)
+  })
+  it('shows different outfits, not the same one with other shoes', () => {
+    const picks = varied(outfitsFor([...DEMO, coat], 'casual', 'cold'), 4)
+    expect(new Set(picks.map(o => o.items[0].id)).size).toBeGreaterThan(1)
   })
 })

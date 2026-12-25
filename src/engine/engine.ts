@@ -17,10 +17,17 @@ export const TUNING = {
   visibility: {
     warm: { top: 0.9, mid: 0, outer: 0, bottom: 0.7, shoes: 0.4 },
     // The layer comes off indoors, so both pieces are seen about equally
-    cold: { top: 0.75, mid: 0.75, outer: 0.75, bottom: 0.7, shoes: 0.4 },
+    // The coat stays at the door, so it changes the look less
+    cold: { top: 0.75, mid: 0.75, outer: 0.45, bottom: 0.7, shoes: 0.4 },
   } as Record<Season, Record<Slot, number>>,
   /** What a thin t-shirt is worth at work, next to a dense one */
   thinAtWork: 0.4,
+  /** Cold weather without a coat: fine indoors, unfinished outside */
+  noCoat: 0.85,
+  /** A coat straight over a shirt or polo, or a casual jacket over anything */
+  noLayer: 0.7,
+  /** A dress coat straight over a t-shirt: possible, but bold */
+  coatOverTee: 0.4,
   buyAt: 0.6,
   maybeAt: 0.3,
 }
@@ -62,48 +69,68 @@ export const similarity = remember((a: Garment, b: Garment): number => {
   return color * formal * kind * pattern * season * fabric
 })
 
-interface Grid { axes: (Garment | null)[][]; quality: Float64Array; count: number }
+interface Grid { axes: { slot: Slot; items: (Garment | null)[] }[]; quality: Float64Array; count: number }
+
+const isTee = (g: Garment) => /t-shirt|tee\b|tank/.test(g.kind)
+
+/** How complete the upper half is in cold weather. 0 = not dressed for it. */
+export function layering(top: Garment, mid: Garment | null, coat: Garment | null): number {
+  if (mid) return coat ? 1 : TUNING.noCoat
+  if (!coat) return 0
+  return isTee(top) && coat.formality >= 3 ? TUNING.coatOverTee : TUNING.noLayer
+}
 
 /**
  * Quality of every combination, 0 where it does not work.
- * Warm: top + bottom + shoes. Cold: the same plus one layer (mid or outer).
+ * Warm: top + bottom + shoes.
+ * Cold: the same with a layer, a coat, or best of all the coat over the layer.
  */
 function grid(items: Garment[], occasion: Occasion, season: Season): Grid {
   const pool = items.filter(g => g.occasions.includes(occasion) && g.seasons.includes(season))
   const by = (s: Slot) => pool.filter(g => g.slot === s)
+  const cold = season === 'cold'
   const tops = by('top'), bottoms = by('bottom'), shoes = by('shoes')
-  const layers: (Garment | null)[] = season === 'cold' ? [...by('mid'), ...by('outer')] : [null]
-  const quality = new Float64Array(tops.length * layers.length * bottoms.length * shoes.length)
-  const ok = (v: number) => v >= TUNING.minPair
+  const mids = cold ? [null, ...by('mid')] : [null], coats = cold ? [null, ...by('outer')] : [null]
+  const axes = [{ slot: 'top', items: tops }, { slot: 'mid', items: mids }, { slot: 'outer', items: coats }, { slot: 'bottom', items: bottoms }, { slot: 'shoes', items: shoes }] as Grid['axes']
+  const quality = new Float64Array(tops.length * mids.length * coats.length * bottoms.length * shoes.length)
+  // Log of each pair, so a combination is a sum. Pairs that clash are minus infinity.
+  const table = (a: (Garment | null)[], b: (Garment | null)[]) => a.map(x => b.map(y => {
+    const v = x && y ? pairScore(x, y) : 1
+    return v >= TUNING.minPair ? Math.log(v) : -Infinity
+  }))
+  const tm = table(tops, mids), tc = table(tops, coats), tb = table(tops, bottoms), ts = table(tops, shoes)
+  const mc = table(mids, coats), mb = table(mids, bottoms), ms = table(mids, shoes)
+  const cb = table(coats, bottoms), cs = table(coats, shoes), bs = table(bottoms, shoes)
   let at = 0, count = 0
-  for (const t of tops) {
+  tops.forEach((t, ti) => {
     const fabric = t.thin && occasion === 'work' ? TUNING.thinAtWork : 1
-    for (const l of layers) {
-      const lt = l ? pairScore(l, t) : 1
-      for (const b of bottoms) {
-        const tb = pairScore(t, b), lb = l ? pairScore(l, b) : 1
-        const fine = ok(lt) && ok(tb) && ok(lb)
-        for (const s of shoes) {
-          const i = at++
-          if (!fine) continue
-          const ts = pairScore(t, s), bs = pairScore(b, s), ls = l ? pairScore(l, s) : 1
-          if (!ok(ts) || !ok(bs) || !ok(ls)) continue
-          quality[i] = fabric * (tb * ts * bs * lt * lb * ls) ** (l ? 1 / 6 : 1 / 3)
-          count++
+    mids.forEach((m, mi) => coats.forEach((c, ci) => {
+      const upper = tm[ti][mi] + tc[ti][ci] + mc[mi][ci]
+      const worn = cold ? layering(t, m, c) : 1
+      const block = bottoms.length * shoes.length
+      if (!worn || upper === -Infinity) { at += block; return }
+      const n = 3 + (m ? 1 : 0) + (c ? 1 : 0), pairs = (n * (n - 1)) / 2
+      for (let b = 0; b < bottoms.length; b++) {
+        const half = upper + tb[ti][b] + mb[mi][b] + cb[ci][b]
+        if (half === -Infinity) { at += shoes.length; continue }
+        for (let s = 0; s < shoes.length; s++) {
+          const sum = half + ts[ti][s] + ms[mi][s] + cs[ci][s] + bs[b][s]
+          if (sum !== -Infinity) { quality[at] = fabric * worn * Math.exp(sum / pairs); count++ }
+          at++
         }
       }
-    }
-  }
-  return { axes: [tops, layers, bottoms, shoes], quality, count }
+    }))
+  })
+  return { axes, quality, count }
 }
 
 export function outfitsFor(items: Garment[], occasion: Occasion, season: Season): Outfit[] {
-  const { axes: [tops, layers, bottoms, shoes], quality } = grid(items, occasion, season)
+  const { axes: [tops, mids, coats, bottoms, shoes], quality } = grid(items, occasion, season)
   const out: Outfit[] = []
   let i = 0
-  for (const t of tops) for (const l of layers) for (const b of bottoms) for (const s of shoes) {
+  for (const t of tops.items) for (const m of mids.items) for (const c of coats.items) for (const b of bottoms.items) for (const s of shoes.items) {
     const q = quality[i++]
-    if (q) out.push({ items: [t, l, b, s].filter((g): g is Garment => !!g), quality: q })
+    if (q) out.push({ items: [t, m, c, b, s].filter((g): g is Garment => !!g), quality: q })
   }
   return out
 }
@@ -118,12 +145,12 @@ function effective({ axes, quality, count }: Grid, season: Season): number {
   if (!count) return 0
   let crowd = Float64Array.from(quality, q => (q ? 1 : 0))
   let stride = crowd.length
-  for (const axis of axes) {
-    const n = axis.length, block = stride
+  for (const { slot, items } of axes) {
+    const n = items.length, block = stride
     stride /= n
     if (n === 1) continue
-    const seen = TUNING.visibility[season]
-    const keep = axis.map(a => axis.map(b => 1 - seen[a!.slot] * (1 - similarity(a!, b!))))
+    const seen = TUNING.visibility[season][slot]
+    const keep = items.map(a => items.map(b => (a === b ? 1 : 1 - seen * (1 - (a && b ? similarity(a, b) : 0)))))
     const next = new Float64Array(crowd.length)
     for (let start = 0; start < crowd.length; start += block) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const k = keep[i][j], to = start + i * stride, from = start + j * stride
@@ -134,6 +161,22 @@ function effective({ axes, quality, count }: Grid, season: Season): number {
   let sum = 0
   for (let i = 0; i < quality.length; i++) if (quality[i]) sum += quality[i] / crowd[i]
   return sum
+}
+
+/** The best outfits first, each as different as possible from the ones before it. */
+export function varied(outfits: Outfit[], limit: number): Outfit[] {
+  const left = [...outfits].sort((a, b) => b.quality - a.quality).slice(0, 400), picked: Outfit[] = []
+  while (left.length && picked.length < limit) {
+    let best = 0, top = -1
+    left.forEach((o, i) => {
+      const repeats = picked.reduce((s, p) => s + o.items.reduce((t, g) => t + Math.max(0, ...p.items.map(x => similarity(g, x))), 0), 0) / (picked.length * o.items.length || 1)
+      const v = o.quality - 0.5 * repeats
+      if (v > top) { top = v; best = i }
+    })
+    const [o] = left.splice(best, 1)
+    picked.push(o)
+  }
+  return picked
 }
 
 function contextScores(items: Garment[], weights: Weights): ContextScore[] {

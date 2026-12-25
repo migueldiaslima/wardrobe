@@ -3,11 +3,23 @@ import type { Garment, Settings, Slot } from '../types'
 import { store } from '../store/store'
 import { TURN, inOrder, lookKey, lookKeys, tryOn, tryOnPrompt, turnaround } from '../tryon/tryon'
 import { deleteLook, keepStill, pastedPicture, rivals, saveClip, saveStill, savedLooks, setWaiting, waitingLook, type Look, type Waiting } from '../tryon/looks'
-import { Pic, useBlobUrl } from './parts'
+import { Pic, Tile, useBlobUrl } from './parts'
 
 const ORDER: [Slot, string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
 
 const copy = (text: string) => navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('No clipboard'))
+
+const LOW: Slot[] = ['bottom', 'shoes']
+/** Both columns fill the same height: 6 rows shared by the pieces in each. Trousers get twice the height of shoes. */
+const boardRows = (on: Garment[]) => ({ gridTemplateRows: `repeat(${on.length === 1 ? 1 : 6}, minmax(0, 1fr))` })
+function place(g: Garment, on: Garment[]): { gridRow: string; gridColumn?: string } | undefined {
+  if (on.length === 1) return
+  const low = LOW.includes(g.slot)
+  const mine = ORDER.map(([s]) => s).filter(s => LOW.includes(s) === low && on.some(x => x.slot === s))
+  const sizes = mine.length === 2 && low ? [4, 2] : mine.map(() => 6 / mine.length)
+  const i = mine.indexOf(g.slot), start = 1 + sizes.slice(0, i).reduce((a, b) => a + b, 0)
+  return { gridRow: `${start} / span ${sizes[i]}`, gridColumn: on.every(x => LOW.includes(x.slot) === low) ? '1 / -1' : undefined }
+}
 
 interface Shown { key?: string; still?: string; turn?: string }
 
@@ -156,9 +168,10 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     {rival && mineLook && <div className="two" style={{ marginBottom: 14 }}>
       <Side id={mineLook.key} name={nameIn(mineLook, rival.mine)} /><Side id={rival.look.key} name={nameIn(rival.look, rival.theirs)} />
     </div>}
-    <div className="stage" aria-live="polite" style={rival && { display: 'none' }}>
+    <div className={`stage ${still || !on.length ? '' : 'pieces-only'}`} aria-live="polite" style={rival && { display: 'none' }}>
       {turn && !showStill ? <video key={turn} src={turn} autoPlay loop muted playsInline aria-label="You turning around in the selected outfit" onError={() => setError('This phone cannot play the clip.')} /> : still ? <img src={still} alt="You wearing the selected outfit" />
-        : on.length ? <div className="stack">{inOrder(on.map(garment => ({ garment }))).map(({ garment: g }) => <span key={g.id} data-slot={g.slot}><Pic g={g} /></span>)}</div>
+        : on.length ? <div className="board" data-n={on.length} style={boardRows(on)}>{inOrder(on.map(garment => ({ garment }))).map(({ garment: g }) =>
+          <figure key={g.id} data-slot={g.slot} style={place(g, on)}><Tile g={g} /></figure>)}</div>
         : <p>Pick pieces below to build an outfit.</p>}
       {busy && <p className="busy" role="status">{busy}</p>}
     </div>
