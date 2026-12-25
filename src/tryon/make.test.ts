@@ -96,7 +96,7 @@ describe('turn', () => {
   it('makes 2 photos and 2 clips of 4 s, and keeps frames instead of clips', async () => {
     const steps: string[] = []
     await quick(makeTurn(outfit, settings, s => steps.push(s)))
-    expect(steps).toEqual(['Photo 1 of 2: front', 'Photo 2 of 2: back', 'Clip 1 of 2: front to back', 'Clip 2 of 2: back to front'])
+    expect(steps).toEqual(['Step 1 of 4: photo, front', 'Step 2 of 4: photo, back', 'Step 3 of 4: clip, front to back', 'Step 4 of 4: clip, back to front'])
     const clip = paid()[2].body
     expect(clip).toMatchObject({ background: true, store: true, response_format: { type: 'video', aspect_ratio: '9:16', resolution: '720p', duration: '4s' } })
     expect(clip.input.map((x: any) => (x.type === 'image' ? atob(x.data) : 'text'))).toEqual(['photo 1', 'photo 2', 'text'])
@@ -171,7 +171,7 @@ describe('turn', () => {
     expect(calls).toHaveLength(0)
   })
   it('stops before the next step when onStep throws', async () => {
-    await expect(quick(makeTurn(outfit, settings, s => { if (s.startsWith('Photo 2')) throw new Error('paused') }))).rejects.toThrow('paused')
+    await expect(quick(makeTurn(outfit, settings, s => { if (s.startsWith('Step 2')) throw new Error('paused') }))).rejects.toThrow('paused')
     expect(paid()).toHaveLength(1)
   })
   it('makes only the clips again on request', async () => {

@@ -1,5 +1,6 @@
 import type { Leg } from '../types'
 import { readPack } from './pack'
+import { drawFrame, join } from './seam'
 
 // A finished turn as one ordinary video, to send to somebody or keep. The browser records it while it plays once.
 
@@ -16,14 +17,14 @@ export async function legsToVideo(legs: Leg[], onProgress?: (done: number) => vo
   if (!type || !legs.length) throw new Error('This browser cannot make a video of the turn.')
   const packs = await Promise.all(legs.map(l => readPack(l.frames)))
   // Ends on the first frame, so the circle is closed
-  const frames = [...packs.flatMap(p => p.frames), packs[0].frames[0]]
+  const all = await join(packs)
+  const frames = [...all.frames, all.frames[0]]
   const c = document.createElement('canvas')
   // Video needs even sizes
   c.width = packs[0].width & ~1
   c.height = packs[0].height & ~1
-  const ctx = c.getContext('2d', { alpha: false })!
-  const draw = (b: ImageBitmap) => { ctx.drawImage(b, 0, 0, c.width, c.height); b.close() }
-  draw(await createImageBitmap(frames[0]))
+  const draw = (b: ImageBitmap, i: number) => { drawFrame(c, b, all.slide[i] ?? 0); b.close() }
+  draw(await createImageBitmap(frames[0]), 0)
 
   const stream = c.captureStream(), parts: Blob[] = []
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: BITS })
@@ -41,7 +42,7 @@ export async function legsToVideo(legs: Leg[], onProgress?: (done: number) => vo
       if (document.hidden) throw new Error('Keep the app open while it makes the video. Try again.')
       const next = await createImageBitmap(f)
       await sleep(Math.max(0, at - performance.now()))
-      draw(next)
+      draw(next, i)
       // A slow phone makes a longer video, never one with frames missing
       at = Math.max(at, performance.now()) + 1000 / FPS
       onProgress?.((i + 1) / frames.length)

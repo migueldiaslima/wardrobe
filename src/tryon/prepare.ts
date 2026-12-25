@@ -120,16 +120,17 @@ export const feed = (list: Outfit[]) => { outfits = list }
 export const currentPlan = async (settings = store.snapshot().settings): Promise<Plan> =>
   plan(outfits, settings, new Set(await store.looks()), new Set(Object.keys(await clipJobs())))
 
-let lock: WakeLockSentinel | undefined, wanted = false
+let lock: WakeLockSentinel | undefined, wanted = 0
 /** The phone drops the lock whenever the app leaves the screen, so it is asked for again on return. */
 async function hold(): Promise<void> {
   if (!wanted || document.hidden || (lock && !lock.released)) return
   const got = await navigator.wakeLock?.request('screen').catch(() => undefined)
   if (wanted) lock = got; else got?.release()
 }
-function awake(on: boolean): void {
-  wanted = on
-  if (on) { document.addEventListener('visibilitychange', hold); hold() }
+/** Every true needs its own false: the list and the Try on screen may both be at work. */
+export function awake(on: boolean): void {
+  wanted = Math.max(0, wanted + (on ? 1 : -1))
+  if (wanted) { document.addEventListener('visibilitychange', hold); hold() }
   else { document.removeEventListener('visibilitychange', hold); lock?.release(); lock = undefined }
 }
 

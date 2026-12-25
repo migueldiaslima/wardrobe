@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Garment, Settings } from '../types'
 import { flowSteps } from '../tryon/flow'
 import { deleteLook, lookKey, rivals, type Look } from '../tryon/looks'
 import { makePhoto, makeTurn, remakeTurn } from '../tryon/make'
+import { making } from '../tryon/making'
 import { people } from '../tryon/people'
 import { SLOTS } from './look/Board'
 import { ByHand } from './look/ByHand'
@@ -17,8 +18,7 @@ import './look/look.css'
 export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   garments: Garment[]; settings: Settings; wear: string[]; setWear: (ids: string[]) => void; goSettings: () => void
 }) {
-  const [busy, setBusy] = useState('')
-  const [error, setError] = useState('')
+  const { busy, error } = useSyncExternalStore(making.subscribe, making.get)
   const on = useMemo(() => garments.filter(g => wear.includes(g.id)), [garments, wear])
   // A look opened from the gallery stays on screen even if a piece or a photo of you was removed since.
   const [opened, setOpened] = useState<{ key: string; wear: string }>()
@@ -31,7 +31,9 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   useEffect(() => { if (waiting && !wear.length) setWear(waiting.ids) }, [waiting])
   const alert = useRef<HTMLParagraphElement>(null)
   useEffect(() => { if (error) alert.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [error])
-  useEffect(() => setError(''), [wear])
+  // Another outfit, not merely back from another tab
+  const before = useRef(wear)
+  useEffect(() => { if (before.current !== wear) { before.current = wear; making.clear() } }, [wear])
 
   const me = people(settings).front
   const mine = me && on.length ? lookKey(me, on.map(g => g.id)) : ''
@@ -50,12 +52,9 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   const rival = others.find(o => o.look.key === versus)
   const nameIn = (l: Look, id: string) => garments.find(g => g.id === id)?.name ?? l.names[id] ?? 'Removed piece'
 
-  async function run(label: string, job: () => Promise<void>) {
-    setBusy(label); setError('')
-    try { await job() } catch (e) { setError((e as Error).message) } finally { setBusy(''); refresh() }
-  }
+  const run = (label: string, job: (say: (text: string) => void) => Promise<void>) => making.run(label, job).finally(refresh)
   /** The new picture is the one to look at, not an older one opened from the gallery. */
-  const make = (label: string, job: () => Promise<void>) => run(label, async () => { setOpened(undefined); scrollTo(0, 0); await job() })
+  const make = (label: string, job: (say: (text: string) => void) => Promise<void>) => run(label, async say => { setOpened(undefined); scrollTo(0, 0); await job(say) })
   const open = (l: Look) => {
     const ids = l.ids.filter(id => garments.some(g => g.id === id))
     setOpened({ key: l.key, wear: ids.join() }); setWear(ids); setVersus(undefined); scrollTo(0, 0)
@@ -70,15 +69,15 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
       <Side id={shown.key} name={nameIn(shown, rival.mine)} /><Side id={rival.look.key} name={nameIn(rival.look, rival.theirs)} />
     </div> : <Stage look={look} on={on} busy={busy} />}
     {coat && <p className="note">Shown without the {coat}.</p>}
-    {look && !rival && <SaveFiles look={look} busy={!!busy} run={(label, job) => run(label, () => job(setBusy))} />}
+    {look && !rival && <SaveFiles look={look} busy={!!busy} run={run} />}
     {error && <p ref={alert} className="note bad" role="alert">{error}</p>}
     {!me && <p className="note">Try-on needs a photo of you from the front. <button className="link" onClick={goSettings}>Open Settings</button></p>}
     {noPhoto.length > 0 && <p className="note">No photo yet: {noPhoto.map(g => g.name).join(', ')}.</p>}
     {mine && !noPhoto.length && <>
       {paid && <Paid key={mine} settings={settings} look={mine} has={has} turn={turn} spent={spent} coat={coat} blocked={!!busy}
         onPhoto={(pose, note) => make('Making the photo, usually under a minute', () => makePhoto(on, pose, settings, note))}
-        onTurn={() => make('Starting', () => makeTurn(on, settings, setBusy))}
-        onClips={() => make('Starting', () => remakeTurn(on, settings, setBusy))} />}
+        onTurn={() => make('Starting', say => makeTurn(on, settings, say))}
+        onClips={() => make('Starting', say => remakeTurn(on, settings, say))} />}
       <div className="row" data-own><button className={paid || showHand || !steps.some(s => !s.done) ? '' : 'main'} aria-expanded={showHand} onClick={() => setByHand(!showHand)}>
         {showHand ? 'Hide the steps' : handLabel}</button></div>
       {showHand && <ByHand key={`hand ${mine}`} steps={steps} look={mine} ids={on.map(g => g.id)} names={names} waiting={waiting} busy={busy}

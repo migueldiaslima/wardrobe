@@ -35,3 +35,8 @@ In Google Flow by hand: photos are free (75 a day at 2K), clips cost 3 credits p
 | Details | `d-details` | `src/vision/`, `src/ui/GarmentForm.tsx` |
 | Looks | `e-looks` | `src/gemini/`, `src/tryon/` (not parts.ts), `src/ui/TryOn.tsx`, new `src/ui/Prepare.tsx`, new `src/ui/PeoplePhotos.tsx` |
 | Viewer | `f-viewer` | `src/turn/` |
+
+## First paid turn (25 Dec 2026)
+- Two photos and two clips: about 3 minutes, $0.66 as estimated. Google's API works from the phone's browser.
+- The first clip reached the back pose, drifted 24 of 720 pixels to the side, then landed on the back photo. `src/turn/seam.ts` leaves out the drift and slides the last frames. It works on every saved look, at no cost.
+- Fabric texture is sharp in the photos and about half as sharp halfway through a clip. The eyes close in a few frames.

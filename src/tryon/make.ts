@@ -149,13 +149,13 @@ export async function makeTurn(pieces: Garment[], settings: Settings, onStep?: (
   if (usd) await allow(settings, usd)
   for (const [i, pose] of TURNS[n].entries()) {
     if (await store.blob(photoKey(key, pose))) continue
-    onStep?.(`Photo ${i + 1} of ${n}: ${POSES[pose]}`)
+    onStep?.(`Step ${i + 1} of ${2 * n}: photo, ${POSES[pose]}`)
     // Another window may have made it while this one waited
     await oneByOne(async () => { if (!(await store.blob(photoKey(key, pose)))) await photo(pieces, pose, settings) })
   }
   for (const [i, [from, to]] of legsOf(n).entries()) {
     if (await store.blob(legKey(key, from, to))) continue
-    onStep?.(`Clip ${i + 1} of ${n}: ${POSES[from]} to ${POSES[to]}`)
+    onStep?.(`Step ${n + i + 1} of ${2 * n}: clip, ${POSES[from]} to ${POSES[to]}`)
     await oneByOne(async () => { if (!(await store.blob(legKey(key, from, to)))) await clip(key, from, to, settings) })
   }
 }

@@ -1,6 +1,7 @@
 import type { Leg, Pose } from '../types'
 import { dragTo, easeBoth, frameAt, gapOf, glide, mod, nearest, ringOf, slowDown, speedAt, wanted, type Ring } from './motion'
 import { readPack } from './pack'
+import { drawFrame, join } from './seam'
 
 // Everything that moves in <Turn>, without React: it draws on the canvas and fades the photo that lies over it.
 
@@ -22,6 +23,7 @@ export class Viewer {
   private urls = new Map<Pose, string>()
   private ring?: Ring
   private frames: Blob[] = []
+  private slide: number[] = []
   private room = 0
   private ready = new Map<number, ImageBitmap>()
   private busy = new Set<number>()
@@ -73,10 +75,13 @@ export class Viewer {
     try {
       const packs = await Promise.all(legs.map(l => readPack(l.frames)))
       if (this.dead) return
-      const ring = ringOf(legs.map((l, i) => ({ from: l.from, to: l.to, count: packs[i].frames.length })))
+      const all = await join(packs)
+      if (this.dead) return
+      const ring = ringOf(legs.map((l, i) => ({ from: l.from, to: l.to, count: all.counts[i] })))
       if (!ring) return
       this.ring = ring
-      this.frames = packs.flatMap(p => p.frames)
+      this.frames = all.frames
+      this.slide = all.slide
       const { width, height } = packs[0]
       this.room = Math.min(ring.total, Math.max(3, Math.floor(MEMORY / (width * height * 4))))
       this.parts.canvas.width = width
@@ -142,8 +147,7 @@ export class Viewer {
     if (!this.ring) return
     const f = nearest(this.ready.keys(), frameAt(this.ring, this.turn), this.ring.total)
     if (f === undefined || f === this.drawn) return
-    const { canvas } = this.parts
-    canvas.getContext('2d', { alpha: false })!.drawImage(this.ready.get(f)!, 0, 0, canvas.width, canvas.height)
+    drawFrame(this.parts.canvas, this.ready.get(f)!, this.slide[f])
     this.drawn = f
   }
 
