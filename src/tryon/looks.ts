@@ -47,7 +47,13 @@ function parse(key: string): Pick<Look, 'key' | 'ids' | 'people'> | undefined {
 
 export type LookIndex = Record<string, { names: Names; at: number }>
 export const readIndex = async (): Promise<LookIndex> => (await readNote<LookIndex>(INDEX)) ?? {}
-export const writeIndex = (index: LookIndex) => writeNote(INDEX, index)
+/** One change at a time, on the newest version: the preparation list and a sync may both be saving. */
+let turnToWrite: Promise<unknown> = Promise.resolve()
+export function changeIndex(f: (now: LookIndex) => LookIndex): Promise<void> {
+  const next = turnToWrite.then(async () => { await writeNote(INDEX, f(await readIndex())) })
+  turnToWrite = next.catch(() => undefined)
+  return next
+}
 
 /** Every saved look, newest first. Looks saved before the index existed come last. */
 export async function savedLooks(): Promise<Look[]> {
@@ -115,7 +121,7 @@ export async function keepStill(still: Blob, key: string, names: Names): Promise
   // The old parts go first: cut off halfway, the look is old but never mixed
   await dropParts(key, () => true)
   await store.saveBlob(still, key)
-  await writeIndex({ ...(await readIndex()), [key]: { names, at: Date.now() } })
+  await changeIndex(now => ({ ...now, [key]: { names, at: Date.now() } }))
 }
 
 /** Stores a finished photo of any pose. A new side removes the stretches of the turn that touch it. */
@@ -127,8 +133,7 @@ export async function keepPhoto(photo: Blob, key: string, pose: Pose, names: Nam
 }
 
 export async function deleteLook(key: string): Promise<void> {
-  const { [key]: _, ...rest } = await readIndex()
-  await writeIndex(rest)
+  await changeIndex(({ [key]: _, ...rest }) => rest)
   await dropParts(key, () => true)
   await store.removeBlob(key)
 }

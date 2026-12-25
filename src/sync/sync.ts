@@ -1,6 +1,6 @@
 import type { Garment, PersonRole, Settings } from '../types'
 import { PEOPLE, WEIGHTS, isSample, onStoreChange, store, type Stamps } from '../store/store'
-import { readIndex, writeIndex, type LookIndex, type Names } from '../tryon/looks'
+import { changeIndex, readIndex, type LookIndex, type Names } from '../tryon/looks'
 import { PARTS } from '../tryon/parts'
 import { download, list, remove, upload, type RemoteFile } from './drive'
 import { equal, merge, text, type Entries } from './merge'
@@ -29,7 +29,16 @@ async function fingerprint(b: Blob): Promise<Ref> {
 // Reading every photo again for each sync is slow on a phone, so fingerprints are kept until the photo changes
 type Print = { size: number; ref: Ref }
 let prints: Map<string, Print> | undefined, dirty = false
-onStoreChange(key => { if (prints?.delete(key)) dirty = true })
+// Looks made or deleted while a sync runs. That sync must leave them alone: the next one takes them along
+const touched = new Set<string>()
+let mine = false
+const lookOf = (key: string) => key.replace(new RegExp(`:(?:${PARTS.join('|')})$`), '')
+/** Writes of the sync itself. The store reports a change at once, so the flag only has to last that long. */
+function own<T>(job: () => Promise<T>): Promise<T> { mine = true; try { return job() } finally { mine = false } }
+onStoreChange(key => {
+  if (prints?.delete(key)) dirty = true
+  if (!mine && key.startsWith('look:')) touched.add(lookOf(key))
+})
 async function loadPrints() { prints ??= new Map(Object.entries((await store.note<Record<string, Print>>('sync:prints')) ?? {})) }
 async function savePrints() { if (dirty && prints) { dirty = false; await store.saveNote('sync:prints', Object.fromEntries(prints)) } }
 async function printOf(key: string, b: Blob): Promise<Ref> {
@@ -57,6 +66,7 @@ function files(entries: Entries): [string, Ref][] {
 /** Everything on this device, with edit times. `base` is what the last sync agreed on. */
 async function local(base: Entries): Promise<Entries> {
   await loadPrints()
+  touched.clear()
   const { garments, settings, stamps } = store.snapshot()
   const known = new Map(files(base))
   // A photo that is missing here keeps its known fingerprint, so one device cannot erase it for the others
@@ -115,20 +125,24 @@ export function retained(all: RemoteFile[], now = Date.now()): RemoteFile[] {
 /** Writes a merged result to this device. Photos come first, so a piece never points to nothing. */
 async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<{ garments?: Garment[]; settings: Settings }> {
   await each(files(entries), async ([key, ref]) => {
+    if (touched.has(lookOf(key))) return
     const have = await store.blob(key)
     if (have && (await printOf(key, have)) === ref) return
     const f = there.get(nameOf(ref))
-    if (f) await store.saveBlob(new Blob([await download(f.id)], { type: ref.split('|')[1] }), key)
+    if (!f) return
+    const got = new Blob([await download(f.id)], { type: ref.split('|')[1] })
+    if (!touched.has(lookOf(key))) await own(() => store.saveBlob(got, key))
   })
   const { garments: before, settings, stamps } = store.snapshot()
   const next: Stamps = {}, garments: Garment[] = [], index: LookIndex = {}
   const out: Settings = { ...settings }
   for (const [k, { v, at }] of Object.entries(entries)) {
     if (k.startsWith('look:')) {
+      if (touched.has(k)) continue
       if (v) index[k] = { names: (v as LookValue).names, at: (v as LookValue).made }
-      if (!v) await store.removeBlob(k)
+      if (!v) await own(() => store.removeBlob(k))
       const parts = v ? partsOf(v as LookValue) : {}
-      for (const p of PARTS) if (!parts[p] && (await store.blob(`${k}:${p}`))) await store.removeBlob(`${k}:${p}`)
+      for (const p of PARTS) if (!parts[p] && (await store.blob(`${k}:${p}`)) && !touched.has(k)) await own(() => store.removeBlob(`${k}:${p}`))
       continue
     }
     // Edited here while the sync was running: that edit stays and goes up next time
@@ -151,7 +165,7 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
   const list = garments.length || before.some(g => !isSample(g.id)) ? garments : undefined
   await store.adopt(list, out, next)
   await savePrints()
-  await writeIndex(index)
+  await changeIndex(now => ({ ...index, ...Object.fromEntries(Object.entries(now).filter(([k]) => touched.has(k))) }))
   return { garments: list, settings: out }
 }
 

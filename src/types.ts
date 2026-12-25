@@ -99,13 +99,6 @@ export interface Suggestion {
   need?: { suits: number; fresh: number; total: number }
 }
 
-export interface TryOnRequest {
-  /** Body photos first, then a face close-up */
-  person: Blob[]
-  garments: { garment: Garment; image: Blob }[]
-  size: '1K' | '2K'
-}
-
 /** left = he faces the left edge of the picture, so his left side shows. A turn goes front, left, back, right, front. */
 export type Pose = 'front' | 'left' | 'back' | 'right'
 

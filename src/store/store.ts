@@ -95,14 +95,16 @@ export async function exportBackup(garments: Garment[], settings: Settings): Pro
     const b = await store.blob(id)
     if (b) images[id] = { type: b.type, data: await toBase64(b) }
   }
-  return new Blob([JSON.stringify({ version: 1, garments, settings: { ...settings, geminiKey: '' }, images })], { type: 'application/json' })
+  return new Blob([JSON.stringify({ version: 1, garments, settings: { ...settings, geminiKey: '', allowPaid: undefined, monthlyLimit: undefined }, images })], { type: 'application/json' })
 }
 
 export async function importBackup(file: Blob, keepKey: string): Promise<{ garments: Garment[]; settings: Settings }> {
   const d = JSON.parse(await file.text())
   if (d.version !== 1 || !Array.isArray(d.garments)) throw new Error('This is not a wardrobe backup.')
   for (const [id, i] of Object.entries<{ type: string; data: string }>(d.images ?? {})) await store.saveBlob(fromBase64(i.data, i.type), id)
-  const settings = { ...DEFAULT_SETTINGS, ...d.settings, geminiKey: keepKey }
+  // The key and everything about money belong to this device, not to the file
+  const { allowPaid, monthlyLimit } = currentSettings ?? DEFAULT_SETTINGS
+  const settings: Settings = { ...DEFAULT_SETTINGS, ...d.settings, geminiKey: keepKey, allowPaid, monthlyLimit }
   await store.saveGarments(d.garments)
   await store.saveSettings(settings)
   return { garments: d.garments, settings }

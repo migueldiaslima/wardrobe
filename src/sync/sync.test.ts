@@ -103,6 +103,27 @@ describe('sync between two devices', () => {
     await a.sync()
     expect(a.store.snapshot().garments[0].details).toBe(b.store.snapshot().garments[0].details)
   })
+  it('keeps a photo made while a sync is running, and takes it along next time', async () => {
+    const phone = await device(), key = 'look:v2:img:me:a+b', other = 'look:v2:img:me:a+c'
+    await phone.looks.keepStill(pic('front'), key, { a: 'Tee' }); await phone.sync()
+    const pc = await device(); await pc.sync()
+    await pc.store.saveBlob(pic('shirt photo'), 'img:s'); await tick(); await pc.store.saveGarments([g('s', 'Shirt', { imageId: 'img:s' })]); await pc.sync()
+    // This device is already read when the photo of the shirt comes in. Right then two photos are saved here
+    const shirt = drive.find(f => f.name !== 'state.json' && f.body.size === 'shirt photo'.length)!.id
+    let hit = 0
+    vi.stubGlobal('fetch', async (...a: Parameters<typeof google>) => {
+      if (String(a[0]).includes(`/files/${shirt}`) && !hit++) { await phone.store.saveBlob(pic('back'), `${key}:back`); await phone.looks.keepStill(pic('new'), other, { c: 'Shirt' }) }
+      return google(...a)
+    })
+    await phone.sync()
+    expect(hit).toBe(1)
+    expect(await (await phone.store.blob(`${key}:back`))!.text()).toBe('back')
+    expect(Object.keys(await phone.looks.readIndex()).sort()).toEqual([key, other])
+    expect(await phone.pending()).toBe(true)
+    await phone.sync(); await pc.sync()
+    expect(await (await pc.store.blob(`${key}:back`))!.text()).toBe('back')
+    expect(await (await pc.store.blob(other))!.text()).toBe('new')
+  })
   it('does nothing to Drive when nothing changed', async () => {
     const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync()
     const before = drive.length; calls = []
