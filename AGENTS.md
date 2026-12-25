@@ -25,6 +25,7 @@ The interactive model (round 2) has its own plan and owners: `briefs/turn-plan.m
 - Only the hidden app folder in Drive (`drive.appdata`). Never ask Google for a wider permission.
 - The access pass stays in memory. Never write it to storage. The first tap after opening gets a new one.
 - The Gemini key, the paid try-on setting and the monthly limit never leave the device, in a sync or in a backup.
+- What each device spent this month does sync, one entry per device written only by that device. The monthly limit is checked against the total.
 - Details the app reads by itself get no edit time, so they never win over an edit from another device.
 - A look made while a sync runs is left alone by that sync.
 - Buttons that open a picker, the share menu or the clipboard carry `data-own`, so the first tap is not used for the sync.

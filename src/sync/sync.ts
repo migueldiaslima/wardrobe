@@ -1,7 +1,8 @@
 import type { Garment, PersonRole, Settings } from '../types'
-import { PEOPLE, WEIGHTS, isSample, onStoreChange, store, type Stamps } from '../store/store'
+import { PEOPLE, WEIGHTS, isSample, onStoreChange, store, uid, type Stamps } from '../store/store'
 import { changeIndex, readIndex, type LookIndex, type Names } from '../tryon/looks'
 import { PARTS } from '../tryon/parts'
+import { ledger, saveOtherLedgers, type Ledger } from '../tryon/spend'
 import { download, list, remove, upload, type RemoteFile } from './drive'
 import { equal, merge, text, type Entries } from './merge'
 
@@ -15,8 +16,16 @@ interface GarmentValue { g: Garment; image?: Ref }
 interface PeopleValue { ids: string[]; images: Ref[]; roles?: Record<string, PersonRole> }
 /** parts: suffix to photo, clip or frames. turn is where version 1 kept its clip */
 interface LookValue { names: Names; made: number; still?: Ref; turn?: Ref; parts?: Record<string, Ref> }
-/** Version 2 added parts. An app that only knows version 1 stops and asks for a reload, so it cannot drop them. */
-interface State { version: 1 | 2; entries: Entries }
+/** Version 2 added parts, version 3 what each device spent. An older app stops and asks for a reload, so it cannot drop them. */
+interface State { version: 1 | 2 | 3; entries: Entries }
+const VERSION = 3
+/** One entry per device, written only by that device, so two devices can never overwrite each other's count */
+const SPEND = 'spend:'
+async function spendKey(): Promise<string> {
+  let id = await store.note<string>('sync:device')
+  if (!id) await store.saveNote('sync:device', id = uid())
+  return SPEND + id
+}
 
 export type Side = 'here' | 'drive'
 export type Outcome = { garments?: Garment[]; settings: Settings } | { conflicts: string[] }
@@ -59,7 +68,7 @@ function files(entries: Entries): [string, Ref][] {
     if (!v) return []
     if (k === PEOPLE) return (v as PeopleValue).ids.map((id, i) => [id, (v as PeopleValue).images[i]])
     if (k.startsWith('look:')) return [[k, (v as LookValue).still], ...Object.entries(partsOf(v as LookValue)).map(([p, ref]): [string, Ref] => [`${k}:${p}`, ref])]
-    return k === WEIGHTS ? [] : [[(v as GarmentValue).g.imageId!, (v as GarmentValue).image]]
+    return k === WEIGHTS || k.startsWith(SPEND) ? [] : [[(v as GarmentValue).g.imageId!, (v as GarmentValue).image]]
   }).filter((x): x is [string, Ref] => !!x[0] && !!x[1])
 }
 
@@ -93,6 +102,9 @@ async function local(base: Entries): Promise<Entries> {
     const v = JSON.parse(JSON.stringify({ names, made, still: await ref(k), turn, parts: Object.keys(more).length ? more : undefined }))
     out[k] = { v, at: base[k] && text(base[k].v) === text(v) ? base[k].at : Date.now() }
   }
+  const mineSpent = await ledger(), me = await spendKey()
+  if (Object.keys(mineSpent).length) out[me] = { v: mineSpent, at: base[me] && text(base[me].v) === text(mineSpent) ? base[me].at : Date.now() }
+  for (const [k, e] of Object.entries(base)) if (k.startsWith(SPEND) && !out[k]) out[k] = e
   await savePrints()
   for (const [k, e] of Object.entries(base)) if (k.startsWith('look:') && !out[k]) out[k] = e.v ? { v: null, at: Date.now() } : e
   return out
@@ -106,7 +118,7 @@ async function each<T>(items: T[], job: (x: T) => Promise<unknown>, lanes = 4): 
 
 async function readState(f: RemoteFile): Promise<Entries> {
   const s: State = JSON.parse(await (await download(f.id)).text())
-  if (![1, 2].includes(s?.version) || typeof s.entries !== 'object') throw new Error('The copy in Drive comes from a newer version. Reload the app.')
+  if (![1, 2, 3].includes(s?.version) || typeof s.entries !== 'object') throw new Error('The copy in Drive comes from a newer version. Reload the app.')
   return s.entries
 }
 
@@ -135,7 +147,7 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
   })
   const { garments: before, settings, stamps } = store.snapshot()
   const next: Stamps = {}, garments: Garment[] = [], index: LookIndex = {}
-  const out: Settings = { ...settings }
+  const out: Settings = { ...settings }, others: Record<string, Ledger> = {}, me = await spendKey()
   for (const [k, { v, at }] of Object.entries(entries)) {
     if (k.startsWith('look:')) {
       if (touched.has(k)) continue
@@ -145,6 +157,7 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
       for (const p of PARTS) if (!parts[p] && (await store.blob(`${k}:${p}`)) && !touched.has(k)) await own(() => store.removeBlob(`${k}:${p}`))
       continue
     }
+    if (k.startsWith(SPEND)) { if (v && k !== me) others[k.slice(SPEND.length)] = v as Ledger; continue }
     // Edited here while the sync was running: that edit stays and goes up next time
     const mine = stamps[k] ?? 0
     if (mine > at) {
@@ -164,6 +177,7 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
   // Nothing anywhere yet: leave the sample wardrobe on screen
   const list = garments.length || before.some(g => !isSample(g.id)) ? garments : undefined
   await store.adopt(list, out, next)
+  await saveOtherLedgers(others)
   await savePrints()
   await changeIndex(now => ({ ...index, ...Object.fromEntries(Object.entries(now).filter(([k]) => touched.has(k))) }))
   return { garments: list, settings: out }
@@ -178,7 +192,7 @@ async function push(entries: Entries, all: RemoteFile[]): Promise<void> {
     const b = await store.blob(key)
     if (b && (await fingerprint(b)) === ref) await upload(nameOf(ref), b)
   })
-  const state: State = { version: 2, entries }
+  const state: State = { version: VERSION, entries }
   const made = await upload(STATE, new Blob([JSON.stringify(state)], { type: 'application/json' }))
   // Once per app start is enough
   if (!tidied) { tidied = true; await tidy([made, ...all]) }
@@ -234,6 +248,8 @@ export async function goBack(f: RemoteFile): Promise<Outcome> {
   for (const k of new Set([...Object.keys(current), ...Object.keys(old)])) {
     const v = old[k]?.v ?? null
     if (k === WEIGHTS && !v) { target[k] = current[k]; continue }
+    // Money that is spent stays spent
+    if (k.startsWith(SPEND)) { target[k] = current[k] ?? old[k]; continue }
     target[k] = current[k] && text(current[k].v) === text(v) ? current[k] : { v, at: now }
   }
   const result = await apply(target, new Map(all.map(x => [x.name, x])))

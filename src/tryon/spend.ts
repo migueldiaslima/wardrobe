@@ -3,13 +3,16 @@ import { GeminiError } from '../gemini/client'
 import { store } from '../store/store'
 import { TURNS, legKey, legsOf, photoKey } from './parts'
 
-// What the app spends with Google by itself, in dollars, counted on this device only.
+// What the app spends with Google by itself, in dollars. Every device counts its own spending. The sync brings
+// the counts of the others, and the limit looks at all of them together.
 
 export const PRICE = { photo: 0.0504, second: 0.07 }
 /** Seconds per clip, by the number of photos in a turn */
 export const SECONDS = { 2: 4, 4: 3 } as const
 export const DEFAULT_LIMIT = 10
-const LEDGER = 'tryon:spend'
+const LEDGER = 'tryon:spend', OTHERS = 'tryon:spend-others'
+/** Month, such as 2026-12, to dollars */
+export type Ledger = Record<string, number>
 
 export const dollars = (usd: number) => `$${usd.toFixed(2)}`
 export const limitOf = (s: Pick<Settings, 'monthlyLimit'>) => s.monthlyLimit ?? DEFAULT_LIMIT
@@ -19,17 +22,28 @@ export class Stop extends Error {}
 export const stops = (e: unknown) => e instanceof Stop || (e instanceof GeminiError && [401, 402, 403, 429].includes(e.status ?? 0))
 
 const month = (now: number) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
-async function ledger(): Promise<Record<string, number>> {
-  const b = await store.blob(LEDGER)
+async function read<T>(key: string): Promise<Record<string, T>> {
+  const b = await store.blob(key)
   return b ? JSON.parse(await b.text()) : {}
+}
+const write = (key: string, v: unknown) => store.saveBlob(new Blob([JSON.stringify(v)], { type: 'application/json' }), key)
+/** What this device spent. Only this device ever writes it. */
+export const ledger = (): Promise<Ledger> => read<number>(LEDGER)
+/** What the other devices spent, by device, as of the last sync. */
+export const otherLedgers = (): Promise<Record<string, Ledger>> => read<Ledger>(OTHERS)
+export async function saveOtherLedgers(all: Record<string, Ledger>): Promise<void> {
+  if (JSON.stringify(all) !== JSON.stringify(await otherLedgers())) await write(OTHERS, all)
 }
 async function book(at: number, usd: number): Promise<void> {
   const all = await ledger(), m = month(at)
-  await store.saveBlob(new Blob([JSON.stringify({ ...all, [m]: Math.max(0, (all[m] ?? 0) + usd) })], { type: 'application/json' }), LEDGER)
+  await write(LEDGER, { ...all, [m]: Math.max(0, (all[m] ?? 0) + usd) })
 }
 
-/** Spent this calendar month. */
-export const spent = async (now = Date.now()): Promise<number> => (await ledger())[month(now)] ?? 0
+/** Spent this calendar month, on all synced devices. */
+export async function spent(now = Date.now()): Promise<number> {
+  const m = month(now)
+  return [await ledger(), ...Object.values(await otherLedgers())].reduce((sum, l) => sum + (l[m] ?? 0), 0)
+}
 
 /** Throws unless paid calls are allowed and this amount still fits in the month. */
 export async function allow(s: Settings, usd: number, now = Date.now()): Promise<void> {

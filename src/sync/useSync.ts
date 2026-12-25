@@ -103,7 +103,7 @@ export function useSync(ready: boolean, adopted: (garments: Garment[] | undefine
     const onOnline = () => { if (live.current.on) prepare().catch(() => undefined); auto() }
     const off = onStoreChange(key => {
       // Notes about work under way stay on this device
-      if (/^tryon:(spend|clips|waiting)$/.test(key)) return
+      if (/^tryon:(spend|spend-others|clips|waiting)$/.test(key)) return
       const l = live.current
       l.changed = true
       if (l.busy) return

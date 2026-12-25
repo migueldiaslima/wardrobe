@@ -28,12 +28,12 @@ async function google(url: string, init: RequestInit = {}): Promise<Response> {
 /** Fresh modules = a separate browser with its own storage. */
 async function device() {
   vi.resetModules()
-  const [{ store }, s, d, looks] = await Promise.all([import('../store/store'), import('./sync'), import('./drive'), import('../tryon/looks')])
+  const [{ store }, s, d, looks, spend] = await Promise.all([import('../store/store'), import('./sync'), import('./drive'), import('../tryon/looks'), import('../tryon/spend')])
   ;(globalThis as any).google = { accounts: { oauth2: {
     initTokenClient: (c: any) => ({ requestAccessToken: () => c.callback({ access_token: 'pass', expires_in: 3599 }) }), hasGrantedAllScopes: () => true, revoke: () => {} } } }
   await d.signIn()
   await store.garments(); await store.settings()
-  return { store, ...s, looks, names: () => store.snapshot().garments.map(g => g.name).sort() }
+  return { store, ...s, looks, spend, names: () => store.snapshot().garments.map(g => g.name).sort() }
 }
 const g = (id: string, name = id, more: Partial<Garment> = {}): Garment => ({
   id, name, slot: 'top', kind: 't-shirt', color: '#111111', pattern: 'solid', formality: 2, occasions: ['work'], seasons: ['warm'], status: 'owned', createdAt: 1, ...more })
@@ -123,6 +123,34 @@ describe('sync between two devices', () => {
     await phone.sync(); await pc.sync()
     expect(await (await pc.store.blob(`${key}:back`))!.text()).toBe('back')
     expect(await (await pc.store.blob(other))!.text()).toBe('new')
+  })
+  it('adds up what every device spent, and holds the limit against the total', async () => {
+    const paying = (d: Awaited<ReturnType<typeof device>>) => ({ ...d.store.snapshot().settings, geminiKey: 'k', allowPaid: true })
+    const phone = await device(); await phone.spend.pay(paying(phone), 0.66, async () => 1); await phone.sync()
+    const pc = await device(); expect(await pc.spend.spent()).toBe(0)
+    await pc.sync(); expect(await pc.spend.spent()).toBeCloseTo(0.66)
+    expect(await pc.pending()).toBe(false)
+    await expect(pc.spend.allow(paying(pc), 9.4)).rejects.toThrow('$9.34 is left')
+    // Both spend before the next sync: nothing gets lost and nothing counts twice
+    await tick(); await pc.spend.pay(paying(pc), 0.05, async () => 1); await phone.spend.pay(paying(phone), 0.1, async () => 1)
+    await pc.sync(); await phone.sync(); await pc.sync(); await phone.sync()
+    for (const d of [phone, pc]) { expect(await d.spend.spent()).toBeCloseTo(0.81); expect(await d.pending()).toBe(false) }
+    expect(phone.names()).toEqual([])
+    const before = drive.length; await phone.sync(); expect(drive).toHaveLength(before)
+  })
+  it('does not take spending back when an older version of the wardrobe returns', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync(); await tick()
+    await phone.spend.pay({ ...phone.store.snapshot().settings, geminiKey: 'k', allowPaid: true }, 1, async () => 1)
+    await phone.store.saveGarments([]); await phone.sync(); await tick()
+    await phone.goBack((await phone.versions())[1])
+    expect(phone.names()).toEqual(['a'])
+    const pc = await device(); await pc.sync()
+    expect(await phone.spend.spent()).toBe(1); expect(await pc.spend.spent()).toBe(1)
+  })
+  it('keeps counting what a device spent before it was emptied', async () => {
+    const phone = await device(); await phone.spend.pay({ ...phone.store.snapshot().settings, geminiKey: 'k', allowPaid: true }, 1, async () => 1); await phone.sync()
+    const again = await device(); await again.sync()
+    expect(await again.spend.spent()).toBe(1)
   })
   it('does nothing to Drive when nothing changed', async () => {
     const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync()
