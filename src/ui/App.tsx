@@ -73,7 +73,7 @@ export function App() {
   const candidates = useMemo(() => all.filter(g => g.status === 'candidate'), [garments])
   const isDemo = all.some(isSample)
   // Only needed on that screen, and not free with many pieces
-  const ahead = useMemo(() => (tab === 'Try on' ? everyOutfit(owned, settings.weights) : []), [tab === 'Try on', owned, settings.weights])
+  const ahead = useMemo(() => (tab === 'Outfits' ? everyOutfit(owned, settings.weights) : []), [tab === 'Outfits', owned, settings.weights])
   const queueRef = useRef(queue)
   queueRef.current = queue
   const waiting = queue.filter(id => all.some(g => g.id === id))
@@ -175,17 +175,17 @@ export function App() {
         {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
           Check {waiting.length} new {waiting.length === 1 ? 'piece' : 'pieces'}</button>}
         {tab === 'Wardrobe' && <Wardrobe owned={owned} settings={settings} onPhotos={f => addPhotos(f, 'owned')} onOpen={g => setDraft({ g, isNew: false })} onNew={() => setDraft({ g: blank('owned'), isNew: true })} />}
-        {tab === 'Outfits' && <Outfits owned={owned} settings={settings} onTry={tryLook} />}
+        {tab === 'Outfits' && <>
+          <Outfits owned={owned} settings={settings} onTry={tryLook} />
+          {!PREVIEW && !isDemo && <Prepare garments={all} outfits={ahead} settings={settings} />}
+        </>}
         {tab === 'Shop' && <Shop owned={owned} reading={shopping} candidates={candidates} settings={settings} picked={picked} setPicked={setPicked}
           onPhotos={f => addPhotos(f, 'candidate')} onNew={() => setDraft({ g: blank('candidate'), isNew: true })}
           onEdit={g => setDraft({ g, isNew: false })}
           onPrice={(g, price) => save(latest.current.map(x => (x.id === g.id ? { ...x, price } : x)))}
           onBought={g => save(all.map(x => (x.id === g.id ? { ...x, status: 'owned' } : x)))} onDrop={remove}
           onTry={tryLook} />}
-        {tab === 'Try on' && <>
-          <TryOn garments={all} settings={settings} wear={wear} setWear={setWear} goSettings={() => setTab('Settings')} />
-          {!PREVIEW && !isDemo && <Prepare garments={all} outfits={ahead} settings={settings} />}
-        </>}
+        {tab === 'Try on' && <TryOn garments={all} settings={settings} wear={wear} setWear={setWear} goSettings={() => setTab('Settings')} />}
         {tab === 'Settings' && <SettingsView sync={sync} settings={settings} save={saveSettings} garments={all}
           restored={r => { show(r.garments); setSettings(r.settings) }} clearAll={() => save([])} />}
       </main>
@@ -332,7 +332,7 @@ function SettingsView({ sync, settings, save, garments, restored, clearAll }: {
     <section className="panel"><h2>Photos of you</h2><PeoplePhotos settings={settings} save={save} /></section>
     <section className="panel"><h2>Gemini API key</h2><p>Reads your clothes photos. A key from a project without billing is free and cannot be charged. It stays in this browser and is left out of backups.</p>
       <label>Key<input id="api-key" type="password" autoComplete="off" value={settings.geminiKey} onChange={e => save({ ...settings, geminiKey: e.target.value.trim() })} /></label>
-      <label className="check"><input id="allow-paid" type="checkbox" checked={!!settings.allowPaid} onChange={e => save({ ...settings, allowPaid: e.target.checked })} />Let the app make looks with this key</label>
+      <label className="check"><input id="allow-paid" type="checkbox" checked={!!settings.allowPaid} onChange={e => save({ ...settings, allowPaid: e.target.checked })} />Paid try-on: the app makes looks with this key</label>
       <p className="fine">A photo costs about $0.05, a turn about ${settings.turnPhotos === 4 ? '1.04' : '0.66'}. Google AI Pro includes $10 of credit a month for a key with billing. Off = nothing here can cost money.</p>
       {settings.allowPaid && !settings.geminiKey && <p className="note">Needs a key above, from a project with billing.</p>}
       {settings.allowPaid && <label>Limit per month, in dollars<input id="monthly-limit" type="number" inputMode="decimal" min="0" step="1" value={settings.monthlyLimit ?? DEFAULT_LIMIT}

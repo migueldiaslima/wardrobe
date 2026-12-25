@@ -73,6 +73,13 @@ function Step({ step: s, sent, look, ids, names, busy, run }: {
       if ((e as Error).name !== 'AbortError') throw e
     }
   })
+  /** All photos of this step to the Downloads folder, and the text to the clipboard. Flow's website takes them from there. */
+  const grab = () => run('Saving the photos', async () => {
+    const got = await copy(text).then(() => true, () => false)
+    for (const f of s.files) await download(f)
+    await wait()
+    if (!got) throw new Error('The photos are saved, but the text could not be copied. Tap Copy the text.')
+  })
   const take = (f: Blob) => s.leg ? saveLeg(f, look, s.leg) : savePhoto(f, look, s.pose!, names)
   const save = (f: FlowFile) => run('Saving the photo', async () => { await download(f); await wait() })
   const copyButton = <button disabled={off} onClick={() => copy(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, () => run('', async () => { throw new Error('Could not copy the text.') }))}>{copied ? 'Copied' : 'Copy the text'}</button>
@@ -80,17 +87,18 @@ function Step({ step: s, sent, look, ids, names, busy, run }: {
     <p>{s.makes}</p>
     {s.done && s.pose && <><p className="fine">{s.pose === 'front' ? 'A new front photo removes the other photos and the turn of this look.' : 'A new photo removes the clips that show the old one.'}</p><NoteField value={note} set={setNote} /></>}
     {s.pose === 'front' && <h3>Option A: Google Flow, sharpest</h3>}
-    <p className="fine">1. Open <a href="https://labs.google/fx/tools/flow" target="_blank" rel="noreferrer">Google Flow</a> and pick:</p>
+    <p className="fine">1. Open <a href="https://flow.google.com/" target="_blank" rel="noreferrer">Google Flow</a> and pick:</p>
     <ul className="pick">{s.pick.map(p => <li key={p}>{p}</li>)}</ul>
     {s.leg ? <>
-      <p className="fine">2. Download both photos. Add the first as start frame and the second as end frame. This works on the Flow website, not in its app.</p>
-      <div className="thumbs two">{s.files.map((f, i) => <figure key={f.key}><Thumb file={f} onSave={() => save(f)} /><button disabled={off} data-own onClick={() => save(f)}>{i ? 'Download end' : 'Download start'}</button></figure>)}</div>
+      <p className="fine">2. Download both photos. In Flow, the first is the start frame and the second the end frame. This also copies the text. Use the Flow website, not its app.</p>
+      <div className="thumbs two">{s.files.map((f, i) => <figure key={f.key}><b>{i ? 'End frame' : 'Start frame'}</b><Thumb file={f} onSave={() => save(f)} /></figure>)}</div>
+      <div className="row" data-own><button className={sent ? '' : 'main'} disabled={off} onClick={grab}>Download both photos</button>{copyButton}</div>
       <p className="fine">3. Paste the text and make the clip.</p>
-      <div className="row" data-own>{copyButton}</div>
     </> : <>
-      <p className="fine">2. {share ? 'Share these photos with Flow. This also copies the text.' : 'Download these photos and add them in Flow. This also copies the text.'} Tap a photo to download only that one.</p>
+      <p className="fine">2. Download these photos and add them in Flow. This also copies the text. Tap a photo to download only that one.</p>
       <div className="thumbs scroller" data-own>{s.files.map(f => <Thumb key={f.name} file={f} onSave={() => save(f)} />)}</div>
-      <div className="row" data-own><button className={sent ? '' : 'main'} disabled={off} onClick={() => send(false)}>{share ? 'Share the photos' : 'Download the photos'}</button>{copyButton}</div>
+      <div className="row" data-own><button className={sent ? '' : 'main'} disabled={off} onClick={grab}>Download the photos</button>{copyButton}
+        {share && <button disabled={off} onClick={() => send(false)}>Share instead</button>}</div>
       <p className="fine">3. Paste the text and make the picture.</p>
       {s.pose === 'front' && <>
         <h3>Option B: Gemini app, quicker</h3>
