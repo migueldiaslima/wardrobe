@@ -1,6 +1,6 @@
 # Redesign: the showroom
 
-Status: drawn as a prototype, waiting for Miguel's approval. Nobody starts before that. The prototype holds photos of him, so it never goes into this repo.
+Status: approved by Miguel on 25 Dec 2026. The prototype holds photos of him, so it never goes into this repo.
 
 ## What he chose (25 Dec 2026)
 - Digital showroom, liquid glass, fashion magazine. Not the Anthropic look of his other projects. Clean tones, clean type.
@@ -10,6 +10,8 @@ Status: drawn as a prototype, waiting for Miguel's approval. Nobody starts befor
 - One line-up never mixes cold and warm outfits.
 - Two colour styles, as a choice in Settings: sand, or taken from the outfit.
 - Phone and tablet first. Planning the week and the agent come later, "Ask" only keeps its place.
+
+- Cold or warm comes from the forecast for a city he types (Open-Meteo, free, no key, needs a credit line). No location access. Always changeable by hand, and by month without a city or a connection.
 
 ## Steps
 1. Cutouts on the device: him in every look, every frame of a turn, every piece. A 4.5 MB model did it nearly as well as the 180 MB one in a first test. To prove on his phone: hair, speed, storage. This decides whether the rest is possible, so it goes first.
