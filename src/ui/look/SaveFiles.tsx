@@ -1,16 +1,7 @@
 import type { SavedLook } from '../../types'
 import { TURNS } from '../../tryon/parts'
 import { legsToVideo } from '../../turn'
-
-const END: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm' }
-
-async function save(file: Blob, name: string) {
-  const url = URL.createObjectURL(file)
-  Object.assign(document.createElement('a'), { href: url, download: `${name}.${END[file.type.split(';')[0]] ?? 'jpg'}` }).click()
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
-  // Chrome drops downloads that start at the same moment
-  await new Promise(r => setTimeout(r, 400))
-}
+import { saveFile as save } from './save'
 
 /** The photos and the turn of a look as ordinary files in Downloads. Nothing is sent anywhere. */
 export function SaveFiles({ look, busy, run }: {

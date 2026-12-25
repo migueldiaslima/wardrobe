@@ -40,3 +40,9 @@ In Google Flow by hand: photos are free (75 a day at 2K), clips cost 3 credits p
 - Two photos and two clips: about 3 minutes, $0.66 as estimated. Google's API works from the phone's browser.
 - The first clip reached the back pose, drifted 24 of 720 pixels to the side, then landed on the back photo. `src/turn/seam.ts` leaves out the drift and slides the last frames. It works on every saved look, at no cost.
 - Fabric texture is sharp in the photos and about half as sharp halfway through a clip. The eyes close in a few frames.
+
+## Batches by hand (25 Dec 2026)
+Miguel prefers not to spend the credit on looks. `src/tryon/batch.ts` makes a list of outfits an assistant can follow in Flow:
+- His photos and clothes go into one Flow project once, under fixed names. Flow keeps them in its library.
+- Every picture is named with its code (`look-` and 8 characters). The app matches files to outfits by that code, in any order.
+- Small batches. The assistant stops at the first notice about unusual activity or a check, and never tries to get around it.
