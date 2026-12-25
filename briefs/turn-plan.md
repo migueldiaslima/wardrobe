@@ -46,3 +46,4 @@ Miguel prefers not to spend the credit on looks. `src/tryon/batch.ts` makes a li
 - His photos and clothes go into one Flow project once, under fixed names. Flow keeps them in its library.
 - Every picture is named with its code (`look-` and 8 characters). The app matches files to outfits by that code, in any order.
 - Small batches. The assistant stops at the first notice about unusual activity or a check, and never tries to get around it.
+- One of the first three pictures came out nearly white behind him, like the wall in his own photos. The front text now names the wall colour and says what it is not.
