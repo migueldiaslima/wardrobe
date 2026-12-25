@@ -15,12 +15,11 @@ const list = Array.from({ length: 25 }, (_, i) => outfit(i))
 const short = (jobs: Job[]) => jobs.map(j => `${j.kind} ${j.pieces[0].id}`)
 
 describe('order of work', () => {
-  it('goes front photos of the first 20, their turns, then front photos of the rest', () => {
+  it('makes a front photo of every outfit, then turns of the first 20', () => {
     const p = plan(list, me, new Set())
     expect(p).toMatchObject({ done: 0, total: 45, waiting: 0 })
     expect(short(p.todo)).toEqual([
-      ...Array.from({ length: FIRST }, (_, i) => `front g${i}`), ...Array.from({ length: FIRST }, (_, i) => `turn g${i}`),
-      ...[20, 21, 22, 23, 24].map(i => `front g${i}`)])
+      ...Array.from({ length: 25 }, (_, i) => `front g${i}`), ...Array.from({ length: FIRST }, (_, i) => `turn g${i}`)])
     expect(p.usd).toBeCloseTo(25 * PRICE.photo + 20 * (PRICE.photo + 8 * PRICE.second))
   })
   it('skips what exists, whatever kind of turn it is', () => {

@@ -26,7 +26,7 @@ export interface Plan {
 
 const anyTurn = (key: string, has: Set<string>) => ([2, 4] as const).some(n => legsOf(n).every(([a, b]) => has.has(legKey(key, a, b))))
 
-/** Front photos of the first outfits, then their turns, then front photos of the rest. A look with any complete turn is finished. */
+/** A front photo of every outfit, then turns of the first ones: a photo costs a thirteenth of a turn. A look with any complete turn is finished. */
 export function plan(outfits: Outfit[], settings: Settings, has: Set<string>, paid: Set<string> = new Set()): Plan {
   const me = people(settings).front, all = new Map<string, Garment[]>()
   let waiting = 0
@@ -38,8 +38,7 @@ export function plan(outfits: Outfit[], settings: Settings, has: Set<string>, pa
   const list = [...all].map(([key, pieces]) => ({ key, pieces })), n = settings.turnPhotos ?? 2
   const first = list.slice(0, FIRST)
   const jobs: Job[] = [
-    ...first.map(x => ({ kind: 'front' as const, ...x })), ...first.map(x => ({ kind: 'turn' as const, ...x })),
-    ...list.slice(FIRST).map(x => ({ kind: 'front' as const, ...x })),
+    ...list.map(x => ({ kind: 'front' as const, ...x })), ...first.map(x => ({ kind: 'turn' as const, ...x })),
   ]
   const todo = jobs.filter(j => (j.kind === 'front' ? !has.has(j.key) : !anyTurn(j.key, has)))
   // The front photo of a turn is a job of its own

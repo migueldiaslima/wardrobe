@@ -9,7 +9,8 @@ Goal: open an outfit, see yourself turn once, then drag to turn. Realism of body
 - 360p ruins the face. Always 720p.
 - The clips turn the same way every time: he turns to face the left edge of the picture first, then shows his back, then faces the right edge. Order: front, left, back, right, front.
 - The small steps of the feet are welcome. No rotating plate.
-- Still open: 2 photos per turn (front, back) or 4 (both sides too). Miguel tests 4 later. Everything must work with either, chosen by `Settings.turnPhotos`, default 2.
+- Decided after a full run with his own photos: 2 photos per turn are good enough. 4 stays possible through `Settings.turnPhotos`.
+- By hand, one look takes over 5 minutes. That is for single looks, the preparation list does the rest: a photo of every outfit first, then turns of the best 20.
 
 ## Costs (USD, per call)
 Photo at 2K 0.0504. Clip at 720p 0.07 per second, 3 to 10 s when first and last frame are given. A turn with 2 photos: 2 photos + 2 clips of 4 s. With 4 photos: 4 photos + 4 clips of 3 s.

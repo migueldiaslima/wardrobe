@@ -26,7 +26,7 @@ export function Prepare({ garments, outfits, settings }: { garments: Garment[]; 
   if (!plan) return null
   return <section className="panel prepare">
     <h2>Prepare looks</h2>
-    <p>Front photos of the first {FIRST} outfits, then their turns, then front photos of the rest.</p>
+    <p>A photo of you in every outfit, then turns of the best {FIRST}.</p>
     {!me ? <p className="note">Add a photo of you from the front in Settings first.</p>
       : !plan.total ? <p className="note">No outfits to prepare yet.{plan.waiting > 0 && ' Every piece needs a photo.'}</p>
       : <>
