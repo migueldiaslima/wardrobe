@@ -236,6 +236,31 @@ export function varied(outfits: Outfit[], limit: number): Outfit[] {
   return picked
 }
 
+/**
+ * Every outfit of the wardrobe once, in the order worth preparing: the best first, each as different
+ * as possible from all the ones before it. Coats that only go on top are left out.
+ */
+export function everyOutfit(owned: Garment[], weights: Weights): Outfit[] {
+  const left = SEASONS.flatMap(season => listOf(seasonGrid(owned, weights, season)))
+  // Sum of the likeness to everything picked so far, kept per outfit so each pick stays cheap
+  const alike = new Float64Array(left.length), used = new Uint8Array(left.length), out: Outfit[] = []
+  while (out.length < left.length) {
+    let best = -1, top = -Infinity
+    for (let i = 0; i < left.length; i++) if (!used[i]) {
+      const v = left[i].quality - (out.length ? (0.5 * alike[i]) / out.length : 0)
+      if (v > top) { top = v; best = i }
+    }
+    used[best] = 1
+    const pick = left[best]
+    out.push(pick)
+    for (let i = 0; i < left.length; i++) if (!used[i]) {
+      const items = left[i].items
+      alike[i] += items.reduce((t, g) => t + Math.max(0, ...pick.items.map(x => similarity(g, x))), 0) / items.length
+    }
+  }
+  return out
+}
+
 function contextScores(items: Garment[], weights: Weights): ContextScore[] {
   return OCCASIONS.filter(o => weights[o]).flatMap(occasion => SEASONS.map(season => {
     const g = grid(items, [occasion], season)

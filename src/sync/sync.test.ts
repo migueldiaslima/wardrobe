@@ -65,6 +65,26 @@ describe('sync between two devices', () => {
     for (const f of drive) expect(await f.body.text()).not.toContain('SECRET-KEY')
   })
 
+  it('brings all photos and frames of a turn, and what each photo of me shows', async () => {
+    const phone = await device(), key = 'look:v2:img:me:a+b', part = (s: string) => `${key}:${s}`
+    await phone.store.saveBlob(pic('me'), 'img:me'); await phone.store.saveGarments([g('a')])
+    await phone.store.saveSettings({ ...phone.store.snapshot().settings, monthlyLimit: 7, personImageIds: ['img:me'], personRoles: { 'img:me': 'back' } })
+    await phone.looks.keepStill(pic('front'), key, { a: 'Tee' })
+    for (const s of ['back', 'leg-front-back', 'leg-back-front']) await phone.store.saveBlob(pic(s), part(s))
+    await phone.sync()
+    const pc = await device(), r = await pc.sync()
+    expect('settings' in r && r.settings).toMatchObject({ personRoles: { 'img:me': 'back' } })
+    expect('settings' in r && r.settings.monthlyLimit).toBeUndefined()
+    for (const s of ['back', 'leg-front-back', 'leg-back-front']) expect(await (await pc.store.blob(part(s)))!.text()).toBe(s)
+    expect(await pc.pending()).toBe(false)
+    // One part made again on the other device, one removed
+    await tick(); await pc.store.saveBlob(pic('better'), part('back')); await pc.store.removeBlob(part('leg-back-front'))
+    await pc.sync()
+    // The first device still remembers the old fingerprints
+    await phone.sync()
+    expect(await (await phone.store.blob(part('back')))!.text()).toBe('better')
+    expect(await phone.store.blob(part('leg-back-front'))).toBeUndefined()
+  })
   it('does nothing to Drive when nothing changed', async () => {
     const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync()
     const before = drive.length; calls = []

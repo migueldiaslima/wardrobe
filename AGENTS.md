@@ -18,6 +18,8 @@ Static web app, no server. React, TypeScript, Vite. Data and photos stay in the 
 | `src/vision/`, `tools/` | Photo to garment data, cutouts | G1 Intake |
 | `tests/e2e/`, `docs/QA.md` | Browser testing | G2 Tester |
 
+The interactive model (round 2) has its own plan and owners: `briefs/turn-plan.md`.
+
 ## Sync
 - Only the hidden app folder in Drive (`drive.appdata`). Never ask Google for a wider permission.
 - The access pass stays in memory. Never write it to storage. The first tap after opening gets a new one.

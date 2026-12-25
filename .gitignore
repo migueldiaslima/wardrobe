@@ -7,4 +7,9 @@ dist
 *.jpeg
 *.heic
 *.webp
+*.png
+!public/*.png
+*.mp4
+*.webm
+*.mov
 wardrobe-backup*.json

@@ -55,7 +55,7 @@ export const store = {
   settings: async (): Promise<Settings> => (currentSettings = { ...DEFAULT_SETTINGS, ...(await read<Partial<Settings>>('settings')) }),
   saveSettings(s: Settings) {
     if (!same(s.weights, currentSettings?.weights)) stamps[WEIGHTS] = Date.now()
-    if (!same(s.personImageIds, currentSettings?.personImageIds)) stamps[PEOPLE] = Date.now()
+    if (!same([s.personImageIds, s.personRoles], [currentSettings?.personImageIds, currentSettings?.personRoles])) stamps[PEOPLE] = Date.now()
     currentSettings = s
     return Promise.all([write('sync:stamps', { ...stamps }), write('settings', s)])
   },

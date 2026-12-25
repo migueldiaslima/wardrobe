@@ -1,6 +1,7 @@
-import type { Garment, Settings } from '../types'
-import { PEOPLE, WEIGHTS, isSample, store, type Stamps } from '../store/store'
+import type { Garment, PersonRole, Settings } from '../types'
+import { PEOPLE, WEIGHTS, isSample, onStoreChange, store, type Stamps } from '../store/store'
 import { readIndex, writeIndex, type LookIndex, type Names } from '../tryon/looks'
+import { PARTS } from '../tryon/parts'
 import { download, list, remove, upload, type RemoteFile } from './drive'
 import { equal, merge, text, type Entries } from './merge'
 
@@ -11,9 +12,11 @@ const STATE = 'state.json'
 /** "fingerprint|type" of a photo or clip */
 type Ref = string
 interface GarmentValue { g: Garment; image?: Ref }
-interface PeopleValue { ids: string[]; images: Ref[] }
-interface LookValue { names: Names; made: number; still?: Ref; turn?: Ref }
-interface State { version: 1; entries: Entries }
+interface PeopleValue { ids: string[]; images: Ref[]; roles?: Record<string, PersonRole> }
+/** parts: suffix to photo, clip or frames. turn is where version 1 kept its clip */
+interface LookValue { names: Names; made: number; still?: Ref; turn?: Ref; parts?: Record<string, Ref> }
+/** Version 2 added parts. An app that only knows version 1 stops and asks for a reload, so it cannot drop them. */
+interface State { version: 1 | 2; entries: Entries }
 
 export type Side = 'here' | 'drive'
 export type Outcome = { garments?: Garment[]; settings: Settings } | { conflicts: string[] }
@@ -22,27 +25,45 @@ async function fingerprint(b: Blob): Promise<Ref> {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))
   return Array.from(h, x => x.toString(16).padStart(2, '0')).join('') + '|' + b.type
 }
+
+// Reading every photo again for each sync is slow on a phone, so fingerprints are kept until the photo changes
+type Print = { size: number; ref: Ref }
+let prints: Map<string, Print> | undefined, dirty = false
+onStoreChange(key => { if (prints?.delete(key)) dirty = true })
+async function loadPrints() { prints ??= new Map(Object.entries((await store.note<Record<string, Print>>('sync:prints')) ?? {})) }
+async function savePrints() { if (dirty && prints) { dirty = false; await store.saveNote('sync:prints', Object.fromEntries(prints)) } }
+async function printOf(key: string, b: Blob): Promise<Ref> {
+  const known = prints?.get(key)
+  if (known?.size === b.size && known.ref.endsWith('|' + b.type)) return known.ref
+  const ref = await fingerprint(b)
+  prints?.set(key, { size: b.size, ref }); dirty = true
+  return ref
+}
+
 const nameOf = (r: Ref) => r.split('|')[0]
+
+const partsOf = (v: LookValue): Record<string, Ref> => ({ ...(v.turn ? { turn: v.turn } : {}), ...v.parts })
 
 /** Which photo or clip goes under which local key. */
 function files(entries: Entries): [string, Ref][] {
   return Object.entries(entries).flatMap(([k, { v }]): [string, Ref | undefined][] => {
     if (!v) return []
     if (k === PEOPLE) return (v as PeopleValue).ids.map((id, i) => [id, (v as PeopleValue).images[i]])
-    if (k.startsWith('look:')) return [[k, (v as LookValue).still], [k + ':turn', (v as LookValue).turn]]
+    if (k.startsWith('look:')) return [[k, (v as LookValue).still], ...Object.entries(partsOf(v as LookValue)).map(([p, ref]): [string, Ref] => [`${k}:${p}`, ref])]
     return k === WEIGHTS ? [] : [[(v as GarmentValue).g.imageId!, (v as GarmentValue).image]]
   }).filter((x): x is [string, Ref] => !!x[0] && !!x[1])
 }
 
 /** Everything on this device, with edit times. `base` is what the last sync agreed on. */
 async function local(base: Entries): Promise<Entries> {
+  await loadPrints()
   const { garments, settings, stamps } = store.snapshot()
   const known = new Map(files(base))
   // A photo that is missing here keeps its known fingerprint, so one device cannot erase it for the others
   const ref = async (key?: string): Promise<Ref | undefined> => {
     if (!key) return
     const b = await store.blob(key)
-    return b ? fingerprint(b) : known.get(key)
+    return b ? printOf(key, b) : known.get(key)
   }
   const at = (k: string) => stamps[k] ?? 0
   const out: Entries = {}
@@ -51,14 +72,18 @@ async function local(base: Entries): Promise<Entries> {
   if (at(WEIGHTS)) out[WEIGHTS] = { v: settings.weights, at: at(WEIGHTS) }
   if (settings.personImageIds.length || at(PEOPLE)) {
     const images = await Promise.all(settings.personImageIds.map(async id => (await ref(id)) ?? ''))
-    out[PEOPLE] = { v: { ids: settings.personImageIds, images }, at: at(PEOPLE) }
+    out[PEOPLE] = { v: JSON.parse(JSON.stringify({ ids: settings.personImageIds, images, roles: settings.personRoles })), at: at(PEOPLE) }
   }
   const index = await readIndex()
   for (const [k, { names, at: made }] of Object.entries(index)) {
-    const turn = (await store.blob(k + ':turn')) ? await ref(k + ':turn') : undefined
-    const v = JSON.parse(JSON.stringify({ names, made, still: await ref(k), turn }))
+    const parts: Record<string, Ref> = {}
+    for (const p of PARTS) { const b = await store.blob(`${k}:${p}`); if (b) parts[p] = await printOf(`${k}:${p}`, b) }
+    // A clip alone is written the version 1 way, so looks from before do not count as changed
+    const { turn, ...more } = parts
+    const v = JSON.parse(JSON.stringify({ names, made, still: await ref(k), turn, parts: Object.keys(more).length ? more : undefined }))
     out[k] = { v, at: base[k] && text(base[k].v) === text(v) ? base[k].at : Date.now() }
   }
+  await savePrints()
   for (const [k, e] of Object.entries(base)) if (k.startsWith('look:') && !out[k]) out[k] = e.v ? { v: null, at: Date.now() } : e
   return out
 }
@@ -71,7 +96,7 @@ async function each<T>(items: T[], job: (x: T) => Promise<unknown>, lanes = 4): 
 
 async function readState(f: RemoteFile): Promise<Entries> {
   const s: State = JSON.parse(await (await download(f.id)).text())
-  if (s?.version !== 1 || typeof s.entries !== 'object') throw new Error('The copy in Drive comes from a newer version. Reload the app.')
+  if (![1, 2].includes(s?.version) || typeof s.entries !== 'object') throw new Error('The copy in Drive comes from a newer version. Reload the app.')
   return s.entries
 }
 
@@ -91,7 +116,7 @@ export function retained(all: RemoteFile[], now = Date.now()): RemoteFile[] {
 async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<{ garments?: Garment[]; settings: Settings }> {
   await each(files(entries), async ([key, ref]) => {
     const have = await store.blob(key)
-    if (have && (await fingerprint(have)) === ref) return
+    if (have && (await printOf(key, have)) === ref) return
     const f = there.get(nameOf(ref))
     if (f) await store.saveBlob(new Blob([await download(f.id)], { type: ref.split('|')[1] }), key)
   })
@@ -102,7 +127,8 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
     if (k.startsWith('look:')) {
       if (v) index[k] = { names: (v as LookValue).names, at: (v as LookValue).made }
       if (!v) await store.removeBlob(k)
-      if (!(v as LookValue | null)?.turn) await store.removeBlob(k + ':turn')
+      const parts = v ? partsOf(v as LookValue) : {}
+      for (const p of PARTS) if (!parts[p] && (await store.blob(`${k}:${p}`))) await store.removeBlob(`${k}:${p}`)
       continue
     }
     // Edited here while the sync was running: that edit stays and goes up next time
@@ -115,7 +141,7 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
     }
     if (at) next[k] = at
     if (k === WEIGHTS) { if (v) out.weights = v as Settings['weights'] }
-    else if (k === PEOPLE) out.personImageIds = (v as PeopleValue | null)?.ids ?? []
+    else if (k === PEOPLE) { out.personImageIds = (v as PeopleValue | null)?.ids ?? []; out.personRoles = (v as PeopleValue | null)?.roles }
     else if (v) garments.push((v as GarmentValue).g)
   }
   // Added here while the sync was running
@@ -124,6 +150,7 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
   // Nothing anywhere yet: leave the sample wardrobe on screen
   const list = garments.length || before.some(g => !isSample(g.id)) ? garments : undefined
   await store.adopt(list, out, next)
+  await savePrints()
   await writeIndex(index)
   return { garments: list, settings: out }
 }
@@ -137,7 +164,7 @@ async function push(entries: Entries, all: RemoteFile[]): Promise<void> {
     const b = await store.blob(key)
     if (b && (await fingerprint(b)) === ref) await upload(nameOf(ref), b)
   })
-  const state: State = { version: 1, entries }
+  const state: State = { version: 2, entries }
   const made = await upload(STATE, new Blob([JSON.stringify(state)], { type: 'application/json' }))
   // Once per app start is enough
   if (!tidied) { tidied = true; await tidy([made, ...all]) }

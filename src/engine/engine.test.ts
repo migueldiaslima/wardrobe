@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_WEIGHTS as W, DEMO, DEMO_CANDIDATES } from './demo'
 import { ARCHETYPES } from './archetypes'
-import { TUNING, coatsOver, differentText, evaluatePurchase, finished, isHeavy, outfitsFor, pairScore, rankOwned, scoreWardrobe, similarity, suggest, varied } from './engine'
+import { TUNING, coatsOver, differentText, evaluatePurchase, everyOutfit, finished, isHeavy, outfitsFor, pairScore, rankOwned, scoreWardrobe, similarity, suggest, varied } from './engine'
 import type { Garment, Occasion, Outfit, Season } from '../types'
 import { colorMatch, isNeutral } from './color'
 
@@ -39,6 +39,13 @@ describe('outfits', () => {
     for (const k of ['t-shirt', 't shirt', 'crew t-shirt', 'tee', 'henley']) expect(pairScore(layer, p('top', k)), k).toBeGreaterThan(0.45)
     for (const k of ['crew sweater', 'overshirt', 'unstructured blazer', 'polo neck sweater']) expect(pairScore(p('top', 'polo shirt'), p('mid', k)), k).toBeGreaterThan(0.45)
     expect(pairScore(p('top', 'polo shirt'), p('outer', 'wool jacket'))).toBeGreaterThan(0.45)
+  })
+  it('lists every outfit once, the first ones clearly different', () => {
+    const t = performance.now(), all = everyOutfit(DEMO, W)
+    expect(all).toHaveLength(scoreWardrobe(DEMO, W).outfitCount)
+    expect(new Set(all.map(o => o.items.map(g => g.id).join())).size).toBe(all.length)
+    expect(new Set(all.slice(0, 4).map(o => o.items[0].id)).size).toBeGreaterThan(2)
+    expect(performance.now() - t).toBeLessThan(400)
   })
   it('a clone adds combinations but no variety', () => {
     const base = DEMO.filter(g => g.id !== 'demo-1')
