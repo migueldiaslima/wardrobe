@@ -22,6 +22,11 @@ export interface Garment {
   thin?: boolean
   /** Coats only. Light = worn like a layer. Heavy = goes over a finished outfit. Guessed from the type when missing */
   coat?: 'light' | 'heavy'
+  /**
+   * What a tailor would say about the piece, for the try-on text: cut, length, buttons, stripes, stitching, logos.
+   * Read from the photo. Missing = never read. Empty = read, nothing to say.
+   */
+  details?: string
   occasions: Occasion[]
   seasons: Season[]
   price?: number
@@ -94,17 +99,38 @@ export interface Suggestion {
   need?: { suits: number; fresh: number; total: number }
 }
 
-export interface TryOnRequest {
-  /** Body photos first, then a face close-up */
-  person: Blob[]
-  garments: { garment: Garment; image: Blob }[]
-  size: '1K' | '2K'
+/** left = he faces the left edge of the picture, so his left side shows. A turn goes front, left, back, right, front. */
+export type Pose = 'front' | 'left' | 'back' | 'right'
+
+/** What a photo of the person shows. turned = slightly turned, face = close-up */
+export type PersonRole = Pose | 'turned' | 'face'
+
+/** One stretch of a turn, already cut into frames by src/turn */
+export interface Leg { from: Pose; to: Pose; frames: Blob }
+
+/** Everything saved for one outfit */
+export interface SavedLook {
+  /** Store key of the front photo. The other parts add a suffix, see tryon/parts.ts */
+  key: string
+  /** Garment ids */
+  ids: string[]
+  photos: Partial<Record<Pose, Blob>>
+  /** In turning order. Empty until the turn is complete */
+  legs: Leg[]
+  /** A clip from before turns could be dragged */
+  clip?: Blob
 }
 
 export interface Settings {
   geminiKey: string
   weights: Weights
   personImageIds: string[]
+  /** What each photo of the person shows. Missing = by order: front, turned, face */
+  personRoles?: Record<string, PersonRole>
   /** Off by default. Stills and clips through the API cost money. */
   allowPaid?: boolean
+  /** Photos per turn: 2 = front and back, 4 = with both sides */
+  turnPhotos?: 2 | 4
+  /** Dollars per calendar month the app may spend by itself. Never leaves the device */
+  monthlyLimit?: number
 }

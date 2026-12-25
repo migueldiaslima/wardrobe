@@ -11,17 +11,22 @@ export interface SyncState {
   /** Connected on this device */
   on: boolean
   busy: boolean
+  /** This device has everything from Drive since the app was opened */
+  synced: boolean
   message: string
   problem: boolean
   conflicts: string[]
 }
+
+/** True while the app works through a list by itself. Syncs less often, so the list of older versions stays useful. */
+export const calm = { on: false }
 
 /** Elements that need the tap for themselves: pickers, fields, links, and buttons that open another app. */
 const OWN = 'input,select,textarea,label,a,[data-own]'
 const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 export function useSync(ready: boolean, adopted: (garments: Garment[] | undefined, settings: Settings) => void) {
-  const [state, set] = useState<SyncState>({ available: !!CLIENT_ID && persistent, on: false, busy: false, message: '', problem: false, conflicts: [] })
+  const [state, set] = useState<SyncState>({ available: !!CLIENT_ID && persistent, on: false, busy: false, synced: false, message: '', problem: false, conflicts: [] })
   const live = useRef({ on: false, busy: false, signing: false, changed: false, asking: false, pauseUntil: 0, last: 0, timer: 0 })
   const take = useRef(adopted)
   take.current = adopted
@@ -32,7 +37,7 @@ export function useSync(ready: boolean, adopted: (garments: Garment[] | undefine
     live.current.asking = false
     take.current(o.garments, o.settings)
     live.current.last = Date.now()
-    patch({ conflicts: [], message: `Synced at ${clock()}`, problem: false })
+    patch({ synced: true, conflicts: [], message: `Synced at ${clock()}`, problem: false })
     return true
   }
 
@@ -96,12 +101,14 @@ export function useSync(ready: boolean, adopted: (garments: Garment[] | undefine
     }
     const onSeen = () => { if (!document.hidden && Date.now() - live.current.last > 60_000) auto() }
     const onOnline = () => { if (live.current.on) prepare().catch(() => undefined); auto() }
-    const off = onStoreChange(() => {
+    const off = onStoreChange(key => {
+      // Notes about work under way stay on this device
+      if (/^tryon:(spend|clips|waiting)$/.test(key)) return
       const l = live.current
       l.changed = true
       if (l.busy) return
       clearTimeout(l.timer)
-      l.timer = window.setTimeout(auto, 3000)
+      l.timer = window.setTimeout(auto, calm.on ? 30_000 : 3000)
     })
     document.addEventListener('click', onTap)
     document.addEventListener('visibilitychange', onSeen)

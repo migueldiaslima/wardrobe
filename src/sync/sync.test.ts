@@ -65,6 +65,65 @@ describe('sync between two devices', () => {
     for (const f of drive) expect(await f.body.text()).not.toContain('SECRET-KEY')
   })
 
+  it('brings all photos and frames of a turn, and what each photo of me shows', async () => {
+    const phone = await device(), key = 'look:v2:img:me:a+b', part = (s: string) => `${key}:${s}`
+    await phone.store.saveBlob(pic('me'), 'img:me'); await phone.store.saveGarments([g('a')])
+    await phone.store.saveSettings({ ...phone.store.snapshot().settings, monthlyLimit: 7, personImageIds: ['img:me'], personRoles: { 'img:me': 'back' } })
+    await phone.looks.keepStill(pic('front'), key, { a: 'Tee' })
+    for (const s of ['back', 'leg-front-back', 'leg-back-front']) await phone.store.saveBlob(pic(s), part(s))
+    await phone.sync()
+    const pc = await device(), r = await pc.sync()
+    expect('settings' in r && r.settings).toMatchObject({ personRoles: { 'img:me': 'back' } })
+    expect('settings' in r && r.settings.monthlyLimit).toBeUndefined()
+    for (const s of ['back', 'leg-front-back', 'leg-back-front']) expect(await (await pc.store.blob(part(s)))!.text()).toBe(s)
+    expect(await pc.pending()).toBe(false)
+    // One part made again on the other device, one removed
+    await tick(); await pc.store.saveBlob(pic('better'), part('back')); await pc.store.removeBlob(part('leg-back-front'))
+    await pc.sync()
+    // The first device still remembers the old fingerprints
+    await phone.sync()
+    expect(await (await phone.store.blob(part('back')))!.text()).toBe('better')
+    expect(await phone.store.blob(part('leg-back-front'))).toBeUndefined()
+  })
+  it('keeps a newer edit when the other device only read the details of an old copy', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a', 'Tee')]); await phone.sync()
+    const pc = await device(); await pc.sync()
+    await tick(); await phone.store.saveGarments([g('a', 'Heavy tee', { formality: 3 })])
+    await tick(); await pc.store.saveGarments([{ ...pc.store.snapshot().garments[0], details: 'boxy' }])
+    await pc.sync(); await phone.sync(); await pc.sync()
+    for (const d of [phone, pc]) expect(d.store.snapshot().garments[0]).toMatchObject({ name: 'Heavy tee', formality: 3, details: 'boxy' })
+    expect(await phone.pending()).toBe(false)
+  })
+  it('asks nothing when two devices read the same old piece in different words', async () => {
+    const a = await device(), b = await device()
+    await legacy(a, [g('a')]); await legacy(b, [g('a')])
+    await a.store.saveGarments([g('a', 'a', { details: 'boxy' })]); await b.store.saveGarments([g('a', 'a', { details: 'wide' })])
+    await a.sync()
+    expect('conflicts' in (await b.sync())).toBe(false)
+    await a.sync()
+    expect(a.store.snapshot().garments[0].details).toBe(b.store.snapshot().garments[0].details)
+  })
+  it('keeps a photo made while a sync is running, and takes it along next time', async () => {
+    const phone = await device(), key = 'look:v2:img:me:a+b', other = 'look:v2:img:me:a+c'
+    await phone.looks.keepStill(pic('front'), key, { a: 'Tee' }); await phone.sync()
+    const pc = await device(); await pc.sync()
+    await pc.store.saveBlob(pic('shirt photo'), 'img:s'); await tick(); await pc.store.saveGarments([g('s', 'Shirt', { imageId: 'img:s' })]); await pc.sync()
+    // This device is already read when the photo of the shirt comes in. Right then two photos are saved here
+    const shirt = drive.find(f => f.name !== 'state.json' && f.body.size === 'shirt photo'.length)!.id
+    let hit = 0
+    vi.stubGlobal('fetch', async (...a: Parameters<typeof google>) => {
+      if (String(a[0]).includes(`/files/${shirt}`) && !hit++) { await phone.store.saveBlob(pic('back'), `${key}:back`); await phone.looks.keepStill(pic('new'), other, { c: 'Shirt' }) }
+      return google(...a)
+    })
+    await phone.sync()
+    expect(hit).toBe(1)
+    expect(await (await phone.store.blob(`${key}:back`))!.text()).toBe('back')
+    expect(Object.keys(await phone.looks.readIndex()).sort()).toEqual([key, other])
+    expect(await phone.pending()).toBe(true)
+    await phone.sync(); await pc.sync()
+    expect(await (await pc.store.blob(`${key}:back`))!.text()).toBe('back')
+    expect(await (await pc.store.blob(other))!.text()).toBe('new')
+  })
   it('does nothing to Drive when nothing changed', async () => {
     const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync()
     const before = drive.length; calls = []

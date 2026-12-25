@@ -12,16 +12,21 @@ Static web app, no server. React, TypeScript, Vite. Data and photos stay in the 
 | --- | --- | --- |
 | `src/types.ts` | Shared contract | Orchestrator only |
 | `src/engine/` | Outfits, coverage score, purchase verdict, suggestions | A Engine |
-| `src/tryon/`, `src/gemini/`, `src/ui/TryOn.tsx` | Try-on stills, turning clip, Google client | B Try-on |
+| `src/tryon/`, `src/gemini/`, `src/ui/TryOn.tsx`, `src/ui/look/`, `src/ui/Prepare.tsx`, `src/ui/PeoplePhotos.tsx` | Looks: texts, photos, clips, spending limit, preparation list | Looks |
+| `src/turn/` | Clips to frames, the model that turns under the finger | Viewer |
 | `src/ui/` (rest), `src/store/`, `public/` | Screens, storage, backup | C App |
 | `src/sync/`, `src/ui/SyncPanel.tsx` | Sync through the user's own Google Drive | Orchestrator only |
-| `src/vision/`, `tools/` | Photo to garment data, cutouts | G1 Intake |
+| `src/vision/`, `tools/` | Photo to garment data and details, crops, cutouts | Details |
 | `tests/e2e/`, `docs/QA.md` | Browser testing | G2 Tester |
+
+The interactive model (round 2) has its own plan and owners: `briefs/turn-plan.md`.
 
 ## Sync
 - Only the hidden app folder in Drive (`drive.appdata`). Never ask Google for a wider permission.
 - The access pass stays in memory. Never write it to storage. The first tap after opening gets a new one.
-- The Gemini key and the "Allow paid" setting never leave the device.
+- The Gemini key, the paid try-on setting and the monthly limit never leave the device, in a sync or in a backup.
+- Details the app reads by itself get no edit time, so they never win over an edit from another device.
+- A look made while a sync runs is left alone by that sync.
 - Buttons that open a picker, the share menu or the clipboard carry `data-own`, so the first tap is not used for the sync.
 
 ## Rules
@@ -43,6 +48,11 @@ Never ask Miguel questions and never wait for his answer. He talks only to the o
 - Answers come as pull request comments and as commits on `main`. Fetch `main` before each new item.
 - Later items go on stacked branches (`c-app-2`, `c-app-3`), one pull request each, pushed as soon as they pass. The orchestrator merges in order with merge commits, never squash.
 - When the brief is finished, stop with a three line summary. Do not offer choices.
+
+## Looks
+- A look is a front photo plus parts with fixed suffixes, see `src/tryon/parts.ts`. A new part needs a new suffix there, or sync and delete will miss it.
+- Paid calls go through `pay()` in `src/tryon/spend.ts` and nowhere else.
+- What the picture tests showed is in `briefs/turn-plan.md`. Read it before changing a text or a setting for Google.
 
 ## Scoring model
 - An outfit is top + bottom + shoes. In cold weather it also needs a layer or a light jacket. Every pair must score at least 0.45 on colour, dress level and pattern.

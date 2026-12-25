@@ -1,21 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { DEMO, DEMO_CANDIDATES } from '../engine/demo'
-import { evaluatePurchase, rankOwned, differentText, finished, scoreWardrobe, suggest, varied, OCCASIONS } from '../engine/engine'
+import { evaluatePurchase, rankOwned, differentText, everyOutfit, finished, scoreWardrobe, suggest, varied, OCCASIONS } from '../engine/engine'
 import { takeShared } from '../store/share'
 import { receiveLook, waitingLook } from '../tryon/looks'
+import { preparer } from '../tryon/prepare'
+import { DEFAULT_LIMIT } from '../tryon/spend'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
-import { cropImage, shrink } from '../vision/image'
-import { useSync, type Sync } from '../sync/useSync'
-import { tagGarment } from '../vision/tag'
+import { intake } from '../vision/intake'
+import { useDetails } from '../vision/useDetails'
+import { calm, useSync, type Sync } from '../sync/useSync'
 import { Compare, VERDICT } from './Compare'
 import { GarmentForm } from './GarmentForm'
 import { Outfits } from './Outfits'
+import { PeoplePhotos } from './PeoplePhotos'
+import { Prepare } from './Prepare'
 import { SyncLine, SyncPanel } from './SyncPanel'
 import { TryOn } from './TryOn'
-import { Bar, OutfitCard, Pic, SureButton, cap, useBlobUrl } from './parts'
+import { Bar, OutfitCard, Pic, SureButton, cap } from './parts'
 
 const PREVIEW = import.meta.env.VITE_PREVIEW === '1'
+const NONE: Garment[] = []
 const isSample = (g: Garment) => g.id.startsWith('demo-')
 const RAILS: [Slot, string][] = [['top', 'Tops'], ['mid', 'Layers'], ['outer', 'Coats'], ['bottom', 'Bottoms'], ['shoes', 'Shoes']]
 const TABS = ['Wardrobe', 'Outfits', 'Shop', 'Try on', 'Settings'] as const
@@ -57,12 +62,18 @@ export function App() {
   const show = (next: Garment[]) => { latest.current = next; setGarments(next) }
   const save = (next: Garment[]) => { show(next); store.saveGarments(next) }
   const sync = useSync(!!garments, (g, s) => { setSettings(s); if (g) show(g) })
+  const reading = useDetails(garments ?? NONE, settings.geminiKey, !PREVIEW && !!garments && !busy && !sync.busy && (!sync.on || sync.synced),
+    (id, details) => save(latest.current.map(g => (g.id === id ? { ...g, details } : g))))
+  const preparing = useSyncExternalStore(preparer.subscribe, () => preparer.get().running)
+  calm.on = reading.busy || preparing
   const saveQueue = (next: string[]) => { setQueue(next); store.saveReview(next) }
   const saveSettings = (s: Settings) => { setSettings(s); store.saveSettings(s) }
   const all = garments ?? []
   const owned = useMemo(() => all.filter(g => g.status === 'owned'), [garments])
   const candidates = useMemo(() => all.filter(g => g.status === 'candidate'), [garments])
   const isDemo = all.some(isSample)
+  // Only needed on that screen, and not free with many pieces
+  const ahead = useMemo(() => (tab === 'Outfits' ? everyOutfit(owned, settings.weights) : []), [tab === 'Outfits', owned, settings.weights])
   const queueRef = useRef(queue)
   queueRef.current = queue
   const waiting = queue.filter(id => all.some(g => g.id === id))
@@ -108,17 +119,15 @@ export function App() {
     for (let i = 0; i < list.length; i++) {
       setBusy(`Reading photo ${i + 1} of ${list.length}`)
       try {
-        const photo = await shrink(list[i])
+        const { photo, tags, failure } = await intake(list[i], settings.geminiKey, status === 'candidate' ? 'shop' : 'wardrobe')
         const g: Garment = { ...blank(status), imageId: await store.saveBlob(photo), createdAt: Date.now() + i }
-        try {
-          const { cropBox, issue: _, instruction, ...tags } = await tagGarment(photo, settings.geminiKey, { mode: status === 'candidate' ? 'shop' : 'wardrobe' })
-          Object.assign(g, tags)
+        if (tags) {
+          const { cropBox: _, issue: __, instruction, ...read } = tags
+          Object.assign(g, read)
           if (instruction) notes[g.id] = `${instruction} Or correct the details here.`
-          // A shop screenshot keeps only the piece being sold
-          if (cropBox && status === 'candidate') await store.saveBlob(await cropImage(photo, cropBox), g.imageId)
-        }
-        catch (e) {
-          failed = navigator.onLine ? (e as Error).message : 'No signal, so the photo was not read. The verdict still works.'; notes[g.id] = `${failed} Describe this one yourself.`
+        } else {
+          failed = navigator.onLine ? failure?.message ?? 'The photo was not read.' : 'No signal, so the photo was not read. The verdict still works.'
+          notes[g.id] = `${failed} Describe this one yourself.`
           g.name = `Piece ${latest.current.length + 1}`; g.kind = 'garment'
         }
         added.push(g)
@@ -161,11 +170,15 @@ export function App() {
         </div>}
         <SyncLine sync={sync} />
         {busy && <p className="note strip" role="status">{busy}</p>}
+        {!busy && reading.busy && <p className="syncline">Reading details, {reading.left} left</p>}
         {error && <p className="note strip bad" role="alert">{error}</p>}
         {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
           Check {waiting.length} new {waiting.length === 1 ? 'piece' : 'pieces'}</button>}
         {tab === 'Wardrobe' && <Wardrobe owned={owned} settings={settings} onPhotos={f => addPhotos(f, 'owned')} onOpen={g => setDraft({ g, isNew: false })} onNew={() => setDraft({ g: blank('owned'), isNew: true })} />}
-        {tab === 'Outfits' && <Outfits owned={owned} weights={settings.weights} onTry={tryLook} />}
+        {tab === 'Outfits' && <>
+          <Outfits owned={owned} settings={settings} onTry={tryLook} />
+          {!PREVIEW && !isDemo && <Prepare garments={all} outfits={ahead} settings={settings} />}
+        </>}
         {tab === 'Shop' && <Shop owned={owned} reading={shopping} candidates={candidates} settings={settings} picked={picked} setPicked={setPicked}
           onPhotos={f => addPhotos(f, 'candidate')} onNew={() => setDraft({ g: blank('candidate'), isNew: true })}
           onEdit={g => setDraft({ g, isNew: false })}
@@ -181,7 +194,7 @@ export function App() {
         onClose={() => (draft.discard ? remove(draft.g) : setDraft(undefined))}
         onSave={g => {
           const base = draft.isNew && g.status === 'owned' && !PREVIEW ? all.filter(x => !isSample(x)) : all
-          save(base.some(x => x.id === g.id) ? base.map(x => (x.id === g.id ? g : x)) : [...base, g])
+          save(base.some(x => x.id === g.id) ? base.map(x => (x.id === g.id ? { ...g, details: g.details ?? x.details } : x)) : [...base, g])
           if (g.status === 'candidate') setPicked(g.id)
           setDraft(undefined)
         }}
@@ -190,7 +203,7 @@ export function App() {
         title={review.total > 1 ? `New piece ${review.total - waiting.length + 1} of ${review.total}` : 'New piece'}
         note={review.notes[current.id] ?? 'Filled in from the photo. Correct anything that is off.'}
         saveLabel="Looks right" closeLabel="Later" onClose={() => setReview(undefined)}
-        onSave={g => { save(latest.current.map(x => (x.id === g.id ? g : x))); reviewed(g.id) }}
+        onSave={g => { save(latest.current.map(x => (x.id === g.id ? { ...g, details: g.details ?? x.details } : x))); reviewed(g.id) }}
         onDelete={() => { remove(current); reviewed(current.id) }} />}
     </>
   )
@@ -293,24 +306,11 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
   </>
 }
 
-function Person({ id, onRemove }: { id: string; onRemove: () => void }) {
-  const url = useBlobUrl(id)
-  return <figure className="person">{url && <img src={url} alt="Your photo" />}<button onClick={onRemove}>Remove</button></figure>
-}
-
 function SettingsView({ sync, settings, save, garments, restored, clearAll }: {
   sync: Sync; settings: Settings; save: (s: Settings) => void; garments: Garment[]; restored: (r: { garments: Garment[]; settings: Settings }) => void; clearAll: () => void
 }) {
   const [msg, setMsg] = useState('')
-  const [photoMsg, setPhotoMsg] = useState('')
   const file = useRef<HTMLInputElement>(null)
-  async function addPerson(f: FileList | null) {
-    setPhotoMsg('')
-    try {
-      const ids = await Promise.all([...(f ?? [])].map(async x => store.saveBlob(await shrink(x, 1600))))
-      save({ ...settings, personImageIds: [...settings.personImageIds, ...ids].slice(0, 4) })
-    } catch (e) { setPhotoMsg((e as Error).message) }
-  }
   async function backup() {
     const url = URL.createObjectURL(await exportBackup(garments, settings))
     Object.assign(document.createElement('a'), { href: url, download: 'wardrobe-backup.json' }).click()
@@ -329,15 +329,16 @@ function SettingsView({ sync, settings, save, garments, restored, clearAll }: {
       }} />
       {msg && <p role="status">{msg}</p>}
     </section>
-    <section className="panel"><h2>Photos of you</h2><p>Full body from the front first, then three-quarter, then face. They leave this device only for a try-on, or to your own Drive if you turn on sync.</p>
-      <div className="scroller">{settings.personImageIds.map(id => <Person key={id} id={id} onRemove={() => { store.removeBlob(id); save({ ...settings, personImageIds: settings.personImageIds.filter(x => x !== id) }) }} />)}</div>
-      <PhotoButton main multiple onPhotos={addPerson}>Add photos of me</PhotoButton>
-      {photoMsg && <p className="note bad" role="alert">{photoMsg}</p>}
-    </section>
+    <section className="panel"><h2>Photos of you</h2><PeoplePhotos settings={settings} save={save} /></section>
     <section className="panel"><h2>Gemini API key</h2><p>Reads your clothes photos. A key from a project without billing is free and cannot be charged. It stays in this browser and is left out of backups.</p>
       <label>Key<input id="api-key" type="password" autoComplete="off" value={settings.geminiKey} onChange={e => save({ ...settings, geminiKey: e.target.value.trim() })} /></label>
-      <label className="check"><input id="allow-paid" type="checkbox" checked={!!settings.allowPaid} onChange={e => save({ ...settings, allowPaid: e.target.checked })} />Allow paid try-on through the API</label>
-      {settings.allowPaid && !settings.geminiKey && <p className="note">Paid try-on needs a key above, from a project with billing.</p>}
+      <label className="check"><input id="allow-paid" type="checkbox" checked={!!settings.allowPaid} onChange={e => save({ ...settings, allowPaid: e.target.checked })} />Paid try-on: the app makes looks with this key</label>
+      <p className="fine">A photo costs about $0.05, a turn about ${settings.turnPhotos === 4 ? '1.04' : '0.66'}. Google AI Pro includes $10 of credit a month for a key with billing. Off = nothing here can cost money.</p>
+      {settings.allowPaid && !settings.geminiKey && <p className="note">Needs a key above, from a project with billing.</p>}
+      {settings.allowPaid && <label>Limit per month, in dollars<input id="monthly-limit" type="number" inputMode="decimal" min="0" step="1" value={settings.monthlyLimit ?? DEFAULT_LIMIT}
+        onChange={e => save({ ...settings, monthlyLimit: Math.max(0, +e.target.value || 0) })} /></label>}
+      <label>Photos per turn<select id="turn-photos" value={settings.turnPhotos ?? 2} onChange={e => save({ ...settings, turnPhotos: +e.target.value as 2 | 4 })}>
+        <option value={2}>2, front and back</option><option value={4}>4, with both sides</option></select></label>
     </section></>}
     <section className="panel"><h2>Your week</h2><p>Days per week. This decides which purchases count most.</p>
       {OCCASIONS.map(o => <label className="slide" key={o}><span>{cap(o)}</span>
