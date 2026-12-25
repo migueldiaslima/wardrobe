@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { DEMO, DEMO_CANDIDATES } from '../engine/demo'
-import { evaluatePurchase, rankOwned, scoreWardrobe, suggest, varied, OCCASIONS } from '../engine/engine'
+import { evaluatePurchase, rankOwned, finished, scoreWardrobe, suggest, varied, OCCASIONS } from '../engine/engine'
 import { takeShared } from '../store/share'
 import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
@@ -211,7 +211,8 @@ function Wardrobe({ owned, settings, onPhotos, onOpen, onNew }: {
   const idle = useMemo(() => rankOwned(owned, settings.weights).filter(r => r.value < 0.5).slice(0, 3), [owned, settings.weights])
   return <>
     <header>
-      <h1>{owned.length} {owned.length === 1 ? 'piece' : 'pieces'}, {score.outfitCount} {score.outfitCount === 1 ? 'outfit' : 'outfits'}</h1>
+      <h1>{owned.length} {owned.length === 1 ? 'piece' : 'pieces'}, {Math.round(score.different)} clearly different {Math.round(score.different) === 1 ? 'outfit' : 'outfits'}</h1>
+      <p className="fine">{score.outfitCount} {score.outfitCount === 1 ? 'combination' : 'combinations'} in total. Heavy coats are not counted.</p>
       <div className="row"><PhotoButton main multiple onPhotos={onPhotos}>Add photos</PhotoButton><button onClick={onNew}>Describe one</button></div>
     </header>
     {RAILS.map(([slot, label]) => {
@@ -242,7 +243,7 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
 }) {
   const c = candidates.find(g => g.id === picked) ?? candidates[0]
   const r = useMemo(() => (c ? evaluatePurchase(owned, c, settings.weights) : undefined), [c, owned, settings.weights])
-  const shown = useMemo(() => varied(r?.newOutfits ?? [], 12), [r])
+  const shown = useMemo(() => varied(r?.newOutfits ?? [], 12).map(o => finished(o, owned)), [r, owned])
   // Ids being compared, or undefined for the single verdict
   const [versus, setVersus] = useState<string[]>()
   const compared = useMemo(() => candidates.filter(g => versus?.includes(g.id)), [candidates, versus])
@@ -267,12 +268,14 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
         <div className="grow"><h2>{VERDICT[r.verdict]}</h2>
           <p>{r.reasons.join(' ')}</p></div></div>
       <dl>
-        <div><dt>New outfits</dt><dd>{r.newOutfits.length}</dd></div>
-        <div><dt>Coverage</dt><dd>{Math.round(r.before.total)} to {Math.round(r.after.total)}</dd></div>
+        {r.need ? <><div><dt>Winter outfits</dt><dd>{r.need.suits} of {r.need.total}</dd></div>
+          <div><dt>No heavy coat yet</dt><dd>{r.need.fresh}</dd></div></>
+        : <><div><dt>Different outfits</dt><dd>+{Math.round(r.different)} <small>of {r.newOutfits.length} combinations</small></dd></div>
+          <div><dt>Coverage</dt><dd>{Math.round(r.before.total)} to {Math.round(r.after.total)}</dd></div></>}
         <div><dt>Per outfit</dt><dd>{r.costPerOutfit ? r.costPerOutfit.toFixed(2) : 'No price'}</dd></div>
       </dl>
-      <div className="cov wide"><span>Against your best possible purchase</span><Bar value={r.efficiency} label="Efficiency" /><span>{Math.round(Math.min(1, r.efficiency) * 100)}%</span></div>
-      {r.newOutfits.length > 0 && <><h3>Outfits it creates</h3>
+      <div className="cov wide"><span>{r.need ? 'Winter outfits it newly covers' : 'Against your best possible purchase'}</span><Bar value={r.efficiency} label="Efficiency" /><span>{Math.round(Math.min(1, r.efficiency) * 100)}%</span></div>
+      {r.newOutfits.length > 0 && <><h3>{r.need ? 'Outfits it goes over' : 'Outfits it creates'}</h3>
         <div className="scroller">{shown.map(o => <OutfitCard key={o.items.map(g => g.id).join()} o={o} mark={c.id} />)}</div></>}
       <div className="row">
         <button className="main" onClick={() => onTry(shown[0]?.items.map(g => g.id) ?? [c.id])}>Try it on</button>
@@ -283,7 +286,9 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
     {next.length > 0 && <section className="panel"><h2>What to look for</h2>
       <p>The purchases that would add the most to what you own today.</p>
       <ol className="next">{next.map(s => <li key={s.label}><span className="hang small"><Pic g={s.candidate} /></span>
-        <div className="grow"><b>{cap(s.label)}</b><Bar value={s.gain / next[0].gain} label={s.label} /><small>+{s.gain.toFixed(1)} points, {s.newOutfits} outfits, mostly {s.helps}</small></div></li>)}</ol>
+        <div className="grow"><b>{cap(s.label)}</b>{s.need
+          ? <><Bar value={s.need.fresh / s.need.total} label={s.label} /><small>For warmth: newly covers {s.need.fresh} of your {s.need.total} winter outfits</small></>
+          : <><Bar value={s.gain / next[0].gain} label={s.label} /><small>+{s.gain.toFixed(1)} points, {s.different < 1 ? 'under 1' : Math.round(s.different)} different {Math.round(s.different) > 1 ? 'outfits' : 'outfit'}, mostly {s.helps}</small></>}</div></li>)}</ol>
     </section>}
   </>
 }

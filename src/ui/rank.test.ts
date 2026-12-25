@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PurchaseReport } from '../types'
 import { rankReports } from './rank'
 
-const r = (id: string, gain: number, costPerOutfit?: number) => ({ candidate: { id }, gain, costPerOutfit }) as PurchaseReport
+const r = (id: string, gain: number, costPerOutfit?: number) => ({ candidate: { id }, verdict: 'maybe', gain, costPerOutfit }) as PurchaseReport
 
 describe('rankReports', () => {
   it('ranks by points, then by price per outfit, unknown price last', () => {

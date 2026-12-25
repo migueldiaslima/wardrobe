@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Garment, Occasion, Season } from '../types'
-import { OCCASIONS, SEASONS } from '../engine/engine'
+import { OCCASIONS, SEASONS, isHeavy } from '../engine/engine'
 import { Pic, SureButton, cap } from './parts'
 
 const SLOTS: [Garment['slot'], string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
@@ -41,6 +41,8 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
             <option value="slim">Slim</option><option value="regular">Regular</option><option value="loose">Loose</option></select></label>
           {g.slot === 'top' && <label>Fabric<select id="g-fabric" value={g.thin ? 'thin' : 'dense'} onChange={e => up({ thin: e.target.value === 'thin' || undefined })}>
             <option value="dense">Normal or dense</option><option value="thin">Thin</option></select></label>}
+          {g.slot === 'outer' && <label>Coat type<select id="g-coat" value={isHeavy(g) ? 'heavy' : 'light'} onChange={e => up({ coat: e.target.value as Garment['coat'] })}>
+            <option value="light">Light jacket</option><option value="heavy">Heavy coat</option></select></label>}
         </div>
         <fieldset><legend>Wear it for</legend><div className="chips">{OCCASIONS.map((o: Occasion) =>
           <button type="button" key={o} aria-pressed={g.occasions.includes(o)} onClick={() => up({ occasions: flip(g.occasions, o) })}>{cap(o)}</button>)}</div></fieldset>

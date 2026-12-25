@@ -19,6 +19,8 @@ const ROWS: Row[] = [
   ['hoodie', 'mid', 2, ['casual'], ['cold'], { grey: '#9a9b9c', black: '#1b1b1d' }],
   ['unstructured blazer', 'mid', 4, ['work', 'evening'], both, { navy: '#222c40', grey: '#7a7c80' }],
   ['wool coat', 'outer', 4, all, ['cold'], { camel: '#b08d5f', charcoal: '#37393d' }],
+  ['bomber jacket', 'outer', 3, day, ['cold'], { navy: '#232f46', olive: '#5d6146' }],
+  ['denim jacket', 'outer', 2.5, day, ['cold'], { indigo: '#3b5273' }],
   ['puffer jacket', 'outer', 2, day, ['cold'], { black: '#1b1b1d', olive: '#5d6146' }],
   ['straight jeans', 'bottom', 2.5, all, both, { indigo: '#2f3e57', black: '#1f1f21', 'light wash': '#8fa6bf' }],
   ['chinos', 'bottom', 3.5, all, both, { beige: '#c9b594', navy: '#232f46', olive: '#5d6146' }],

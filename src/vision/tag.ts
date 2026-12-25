@@ -18,7 +18,7 @@ export interface TagOptions {
 
 export type Tags = Pick<
   Garment,
-  'name' | 'slot' | 'kind' | 'color' | 'pattern' | 'formality' | 'fit' | 'occasions' | 'seasons'
+  'name' | 'slot' | 'kind' | 'color' | 'pattern' | 'formality' | 'fit' | 'occasions' | 'seasons' | 'coat'
 > & {
   price?: number
   cropBox?: CropBox
@@ -41,6 +41,7 @@ export const TAG_SCHEMA = {
     fit: en('slim', 'regular', 'loose'),
     occasions: { type: 'ARRAY', items: en('work', 'casual', 'evening', 'sport') },
     seasons: { type: 'ARRAY', items: en('warm', 'cold') },
+    coat: en('light', 'heavy'),
     price: { type: 'NUMBER' },
     box_2d: { type: 'ARRAY', items: { type: 'INTEGER' } },
     photo_issue: en('ok', 'blurry', 'cutoff', 'multiple', 'none'),
@@ -69,6 +70,7 @@ pattern:
 - subtle: fine stripes, pinstripes, micro-check, herringbone, houndstooth, cable knit, ribbed texture pattern or muted small motifs.
 - bold: large or high-contrast prints, graphics, slogans, wide stripes, tartan/plaid, floral, camo or strong colour-blocking.
 formality: 1 gym/sport, 2 relaxed casual (tee, hoodie, shorts, puffer), 2.5 denim/everyday casual (jeans, joggers, cargo), 3 smart casual (polo, sweater, linen shirt, clean sneakers, overshirt), 3.5 smart casual plus (chinos, linen trousers, and any non-denim trousers with a clean, tapered or pleated cut), 4 smart/office (oxford shirt, blazer, tailored trousers, wool coat, loafers, chelsea boots), 5 formal. Halves allowed. Never rate non-denim trousers below 3 unless they are sweatpants, joggers or cargo.
+coat: only for slot outer. light = worn like a layer, thin or medium fabric (denim jacket, bomber, thin zip jacket, short wool jacket, leather jacket, rain jacket). heavy = goes over a whole outfit for warmth (overcoat, long wool coat, puffer, parka, down jacket).
 fit: slim, regular, or loose based on cut and drape (use regular for shoes).
 occasions: every occasion it genuinely suits. work = smart-casual office (exclude gymwear and loud party pieces). casual = everyday wear. evening = dinner or night out. sport = athletic or gym wear only.
 - Plain t-shirts in any colour, without a large print: work, casual and evening, because they are worn as the base layer.
@@ -220,6 +222,7 @@ export function clean(t: any): Tags {
     seasons: list(src.seasons, ['warm', 'cold'], ['warm', 'cold']),
     price: parsePrice(src.price),
   }
+  if (out.slot === 'outer' && (src.coat === 'light' || src.coat === 'heavy')) out.coat = src.coat
   if (cropBox) out.cropBox = cropBox
   if (issue) {
     out.issue = issue

@@ -8,6 +8,11 @@ const reply = (body: unknown, status = 200) =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe('tagGarment and clean', () => {
+  it('keeps the coat type for coats only', () => {
+    expect(clean({ slot: 'outer', kind: 'wool jacket', coat: 'light' }).coat).toBe('light')
+    expect(clean({ slot: 'outer', kind: 'parka', coat: 'warm' }).coat).toBeUndefined()
+    expect(clean({ slot: 'mid', kind: 'crew sweater', coat: 'heavy' }).coat).toBeUndefined()
+  })
   it('sends the prompt, schema and image, without the deprecated temperature', async () => {
     const raw = {
       name: 'Navy crew sweater',

@@ -20,6 +20,8 @@ export interface Garment {
   fit?: 'slim' | 'regular' | 'loose'
   /** Thin or cheap fabric: fine under a layer, weak on its own at the office */
   thin?: boolean
+  /** Coats only. Light = worn like a layer. Heavy = goes over a finished outfit. Guessed from the type when missing */
+  coat?: 'light' | 'heavy'
   occasions: Occasion[]
   seasons: Season[]
   price?: number
@@ -54,7 +56,10 @@ export interface WardrobeScore {
   /** 0 to 100 */
   total: number
   contexts: ContextScore[]
+  /** Every combination, without counting coats on top */
   outfitCount: number
+  /** Outfits a person would call different */
+  different: number
 }
 
 export interface PurchaseReport {
@@ -67,6 +72,10 @@ export interface PurchaseReport {
   /** gain divided by the gain of the best generic purchase, 0 to 1+ */
   efficiency: number
   newOutfits: Outfit[]
+  /** Clearly different outfits added */
+  different: number
+  /** Heavy coats are judged by need: winter outfits it suits, those among them without a heavy coat yet, and all */
+  need?: { suits: number; fresh: number; total: number }
   /** Owned pieces that already do the same job */
   duplicates: { garment: Garment; similarity: number }[]
   /** Price divided by new outfits, when a price is known */
@@ -78,8 +87,11 @@ export interface Suggestion {
   label: string
   candidate: Garment
   gain: number
-  newOutfits: number
+  /** Clearly different outfits added */
+  different: number
   helps: string
+  /** Set for a heavy coat, see PurchaseReport */
+  need?: { suits: number; fresh: number; total: number }
 }
 
 export interface TryOnRequest {

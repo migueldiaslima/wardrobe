@@ -15,8 +15,8 @@ export function Compare({ owned, pieces, weights, onOpen, onPrice }: {
     <div className="verdict"><button className="hang" onClick={() => onOpen(r.candidate.id)} aria-label={`Open ${r.candidate.name}`}><Pic g={r.candidate} /></button>
       <div className="grow"><h2>{i + 1}. {VERDICT[r.verdict]}</h2><p>{r.candidate.name}</p></div></div>
     <dl>
-      <div><dt>Points</dt><dd>+{r.gain.toFixed(1)}</dd></div>
-      <div><dt>New outfits</dt><dd>{r.newOutfits.length}</dd></div>
+      {r.need ? <div><dt>No coat yet</dt><dd>{r.need.fresh}</dd></div> : <div><dt>Points</dt><dd>+{r.gain.toFixed(1)}</dd></div>}
+      <div><dt>{r.need ? 'Winter outfits' : 'Different outfits'}</dt><dd>{r.need ? `${r.need.suits} of ${r.need.total}` : `+${Math.round(r.different)}`}</dd></div>
       <div><dt>Per outfit</dt><dd>{r.costPerOutfit ? r.costPerOutfit.toFixed(2) : '-'}</dd></div>
     </dl>
     <label className="price">Price<input type="number" inputMode="decimal" min="0" step="0.01" value={r.candidate.price ?? ''}

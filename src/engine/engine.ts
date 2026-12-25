@@ -17,17 +17,18 @@ export const TUNING = {
   visibility: {
     warm: { top: 0.9, mid: 0, outer: 0, bottom: 0.7, shoes: 0.4 },
     // The layer comes off indoors, so both pieces are seen about equally
-    // The coat stays at the door, so it changes the look less
-    cold: { top: 0.75, mid: 0.75, outer: 0.45, bottom: 0.7, shoes: 0.4 },
+    cold: { top: 0.75, mid: 0.75, outer: 0.75, bottom: 0.7, shoes: 0.4 },
   } as Record<Season, Record<Slot, number>>,
   /** What a thin t-shirt is worth at work, next to a dense one */
   thinAtWork: 0.4,
-  /** Cold weather without a coat: fine indoors, unfinished outside */
-  noCoat: 0.85,
-  /** A coat straight over a shirt or polo, or a casual jacket over anything */
-  noLayer: 0.7,
-  /** A dress coat straight over a t-shirt: possible, but bold */
-  coatOverTee: 0.4,
+  /** A light jacket straight over a top, next to a sweater over it */
+  jacketOverTop: 0.9,
+  /** Heavy coats: how many dress levels more casual than the outfit is still fine, and how many dressier */
+  coatBelow: 1,
+  coatAbove: 2,
+  /** Heavy coats: share of winter outfits newly covered */
+  coatBuy: 0.5,
+  coatMaybe: 0.25,
   buyAt: 0.6,
   maybeAt: 0.3,
 }
@@ -46,14 +47,17 @@ function remember(f: (a: Garment, b: Garment) => number) {
   }
 }
 
+function patternMatch(a: Garment, b: Garment): number {
+  const pats = [a.pattern, b.pattern]
+  return pats.every(p => p === 'bold') ? 0.35 : pats.includes('bold') && pats.includes('subtle') ? 0.7 : 1
+}
+
 /** 0 to 1. Do these two pieces work in the same outfit? */
 export const pairScore = remember((a: Garment, b: Garment): number => {
   if (!overlap(a.occasions, b.occasions) || !overlap(a.seasons, b.seasons)) return 0
   const d = Math.abs(a.formality - b.formality)
   const formal = d <= 1 ? 1 : d <= 2 ? 0.65 : 0.2
-  const pats = [a.pattern, b.pattern]
-  const pattern = pats.every(p => p === 'bold') ? 0.35 : pats.includes('bold') && pats.includes('subtle') ? 0.7 : 1
-  return formal * pattern * colorMatch(a.color, b.color)
+  return formal * patternMatch(a, b) * colorMatch(a.color, b.color)
 })
 
 /** 0 to 1. Would one replace the other? Different slots never do. */
@@ -69,71 +73,64 @@ export const similarity = remember((a: Garment, b: Garment): number => {
   return color * formal * kind * pattern * season * fabric
 })
 
-interface Grid { axes: { slot: Slot; items: (Garment | null)[] }[]; quality: Float64Array; count: number }
-
-const isTee = (g: Garment) => /t-shirt|tee\b|tank/.test(g.kind)
-
-/** How complete the upper half is in cold weather. 0 = not dressed for it. */
-export function layering(top: Garment, mid: Garment | null, coat: Garment | null): number {
-  if (mid) return coat ? 1 : TUNING.noCoat
-  if (!coat) return 0
-  return isTee(top) && coat.formality >= 3 ? TUNING.coatOverTee : TUNING.noLayer
+/** Overcoats and padded coats are heavy, jackets are light, unless the piece says otherwise. */
+export function isHeavy(g: Garment): boolean {
+  if (g.slot !== 'outer') return false
+  if (g.coat) return g.coat === 'heavy'
+  return /coat|puffer|parka|(^| )down|padded|quilted|shearling/.test(g.kind) && !/raincoat|rain coat/.test(g.kind)
 }
+
+/** axes: top, layer (sweater or light jacket), bottom, shoes */
+interface Grid { axes: (Garment | null)[][]; quality: Float64Array; count: number }
 
 /**
  * Quality of every combination, 0 where it does not work.
- * Warm: top + bottom + shoes.
- * Cold: the same with a layer, a coat, or best of all the coat over the layer.
+ * Warm: top + bottom + shoes. Cold: the same plus a sweater or a light jacket.
+ * Heavy coats and a jacket over a sweater never make a new outfit, so they are not in here.
  */
-function grid(items: Garment[], occasion: Occasion, season: Season): Grid {
-  const pool = items.filter(g => g.occasions.includes(occasion) && g.seasons.includes(season))
+function grid(items: Garment[], occasions: Occasion[], season: Season): Grid {
+  const bits = (g: Garment) => occasions.reduce((m, o, i) => (g.occasions.includes(o) ? m | (1 << i) : m), 0)
+  const pool = items.filter(g => bits(g) && g.seasons.includes(season) && !isHeavy(g))
   const by = (s: Slot) => pool.filter(g => g.slot === s)
-  const cold = season === 'cold'
   const tops = by('top'), bottoms = by('bottom'), shoes = by('shoes')
-  const mids = cold ? [null, ...by('mid')] : [null], coats = cold ? [null, ...by('outer')] : [null]
-  const axes = [{ slot: 'top', items: tops }, { slot: 'mid', items: mids }, { slot: 'outer', items: coats }, { slot: 'bottom', items: bottoms }, { slot: 'shoes', items: shoes }] as Grid['axes']
-  const quality = new Float64Array(tops.length * mids.length * coats.length * bottoms.length * shoes.length)
-  // Log of each pair, so a combination is a sum. Pairs that clash are minus infinity.
+  const layers: (Garment | null)[] = season === 'cold' ? [...by('mid'), ...by('outer')] : [null]
+  const quality = new Float64Array(tops.length * layers.length * bottoms.length * shoes.length)
   const table = (a: (Garment | null)[], b: (Garment | null)[]) => a.map(x => b.map(y => {
     const v = x && y ? pairScore(x, y) : 1
-    return v >= TUNING.minPair ? Math.log(v) : -Infinity
+    return v >= TUNING.minPair ? v : 0
   }))
-  const tm = table(tops, mids), tc = table(tops, coats), tb = table(tops, bottoms), ts = table(tops, shoes)
-  const mc = table(mids, coats), mb = table(mids, bottoms), ms = table(mids, shoes)
-  const cb = table(coats, bottoms), cs = table(coats, shoes), bs = table(bottoms, shoes)
+  const tl = table(tops, layers), tb = table(tops, bottoms), ts = table(tops, shoes)
+  const lb = table(layers, bottoms), ls = table(layers, shoes), bs = table(bottoms, shoes)
+  // All pieces must share at least one occasion
+  const all = (1 << occasions.length) - 1
+  const mt = tops.map(bits), ml = layers.map(l => (l ? bits(l) : all)), mb = bottoms.map(bits), ms = shoes.map(bits)
+  const onlyWork = occasions.length === 1 && occasions[0] === 'work'
   let at = 0, count = 0
-  tops.forEach((t, ti) => {
-    const fabric = t.thin && occasion === 'work' ? TUNING.thinAtWork : 1
-    mids.forEach((m, mi) => coats.forEach((c, ci) => {
-      const upper = tm[ti][mi] + tc[ti][ci] + mc[mi][ci]
-      const worn = cold ? layering(t, m, c) : 1
-      const block = bottoms.length * shoes.length
-      if (!worn || upper === -Infinity) { at += block; return }
-      const n = 3 + (m ? 1 : 0) + (c ? 1 : 0), pairs = (n * (n - 1)) / 2
-      for (let b = 0; b < bottoms.length; b++) {
-        const half = upper + tb[ti][b] + mb[mi][b] + cb[ci][b]
-        if (half === -Infinity) { at += shoes.length; continue }
-        for (let s = 0; s < shoes.length; s++) {
-          const sum = half + ts[ti][s] + ms[mi][s] + cs[ci][s] + bs[b][s]
-          if (sum !== -Infinity) { quality[at] = fabric * worn * Math.exp(sum / pairs); count++ }
-          at++
-        }
-      }
-    }))
-  })
-  return { axes, quality, count }
+  tops.forEach((t, i) => layers.forEach((l, j) => {
+    const upper = tl[i][j] * (t.thin && onlyWork ? TUNING.thinAtWork : 1) * (l?.slot === 'outer' ? TUNING.jacketOverTop : 1)
+    for (let b = 0; b < bottoms.length; b++) for (let s = 0; s < shoes.length; s++) {
+      const k = at++
+      if (!tl[i][j] || !(mt[i] & ml[j] & mb[b] & ms[s])) continue
+      const pairs = tl[i][j] * tb[i][b] * ts[i][s] * lb[j][b] * ls[j][s] * bs[b][s]
+      if (!pairs) continue
+      quality[k] = (upper / tl[i][j]) * pairs ** (l ? 1 / 6 : 1 / 3)
+      count++
+    }
+  }))
+  return { axes: [tops, layers, bottoms, shoes], quality, count }
 }
 
-export function outfitsFor(items: Garment[], occasion: Occasion, season: Season): Outfit[] {
-  const { axes: [tops, mids, coats, bottoms, shoes], quality } = grid(items, occasion, season)
+function listOf({ axes: [tops, layers, bottoms, shoes], quality }: Grid): Outfit[] {
   const out: Outfit[] = []
   let i = 0
-  for (const t of tops.items) for (const m of mids.items) for (const c of coats.items) for (const b of bottoms.items) for (const s of shoes.items) {
+  for (const t of tops) for (const l of layers) for (const b of bottoms) for (const s of shoes) {
     const q = quality[i++]
-    if (q) out.push({ items: [t, m, c, b, s].filter((g): g is Garment => !!g), quality: q })
+    if (q) out.push({ items: [t, l, b, s].filter((g): g is Garment => !!g), quality: q })
   }
   return out
 }
+
+export const outfitsFor = (items: Garment[], occasion: Occasion, season: Season): Outfit[] => listOf(grid(items, [occasion], season))
 
 /**
  * Number of genuinely different outfits.
@@ -141,16 +138,16 @@ export function outfitsFor(items: Garment[], occasion: Occasion, season: Season)
  * black t-shirt adds combinations but almost no variety. How alike two outfits are is a
  * product over the slots, so the crowding is summed one slot at a time, not pair by pair.
  */
-function effective({ axes, quality, count }: Grid, season: Season): number {
+function effective({ axes, quality, count }: Grid, season: Season, weigh = true): number {
   if (!count) return 0
   let crowd = Float64Array.from(quality, q => (q ? 1 : 0))
   let stride = crowd.length
-  for (const { slot, items } of axes) {
-    const n = items.length, block = stride
+  for (const axis of axes) {
+    const n = axis.length, block = stride
     stride /= n
     if (n === 1) continue
-    const seen = TUNING.visibility[season][slot]
-    const keep = items.map(a => items.map(b => (a === b ? 1 : 1 - seen * (1 - (a && b ? similarity(a, b) : 0)))))
+    const seen = TUNING.visibility[season]
+    const keep = axis.map(a => axis.map(b => 1 - seen[a!.slot] * (1 - similarity(a!, b!))))
     const next = new Float64Array(crowd.length)
     for (let start = 0; start < crowd.length; start += block) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const k = keep[i][j], to = start + i * stride, from = start + j * stride
@@ -159,9 +156,62 @@ function effective({ axes, quality, count }: Grid, season: Season): number {
     crowd = next
   }
   let sum = 0
-  for (let i = 0; i < quality.length; i++) if (quality[i]) sum += quality[i] / crowd[i]
+  for (let i = 0; i < quality.length; i++) if (quality[i]) sum += (weigh ? quality[i] : 1) / crowd[i]
   return sum
 }
+
+/** Every outfit of a season once, whatever the occasions it works for. */
+const seasonGrid = (items: Garment[], weights: Weights, season: Season) => grid(items, OCCASIONS.filter(o => weights[o]), season)
+
+/**
+ * Does a heavy coat go over this finished outfit, for this occasion?
+ * It may be dressier than the outfit, but not much more casual than its dressiest piece.
+ */
+export function coatSuits(coat: Garment, items: Garment[], occasion: Occasion): boolean {
+  if (![coat, ...items].every(g => g.occasions.includes(occasion)) || !coat.seasons.includes('cold')) return false
+  const dressiest = Math.max(...items.map(g => g.formality))
+  if (dressiest - coat.formality > TUNING.coatBelow || coat.formality - dressiest > TUNING.coatAbove) return false
+  return items.every(g => patternMatch(coat, g) * colorMatch(coat.color, g.color) >= TUNING.minPair)
+}
+
+/** How many winter outfits a heavy coat suits, and how many of those have no heavy coat yet. */
+export function coatNeed(owned: Garment[], coat: Garment, weights: Weights): { suits: number; fresh: number; total: number; outfits: Outfit[] } {
+  const mine = owned.filter(g => g.id !== coat.id && isHeavy(g)), days = OCCASIONS.filter(o => weights[o])
+  // Over a sweater or another layer. A light jacket is already the coat of its outfit.
+  const all = listOf(seasonGrid(owned, weights, 'cold')).filter(o => o.items.some(g => g.slot === 'mid'))
+  const outfits: Outfit[] = []
+  let fresh = 0
+  for (const o of all) {
+    const on = days.filter(d => coatSuits(coat, o.items, d))
+    if (!on.length) continue
+    outfits.push(o)
+    if (on.some(d => !mine.some(c => coatSuits(c, o.items, d)))) fresh++
+  }
+  return { suits: outfits.length, fresh, total: all.length, outfits }
+}
+
+/** Coats and light jackets from this list that go over a finished winter outfit, best first. */
+export function coatsOver(list: Garment[], o: Outfit): Garment[] {
+  const days = OCCASIONS.filter(d => o.items.every(g => g.occasions.includes(d)))
+  if (!o.items.some(g => g.slot === 'mid')) return []
+  const score = (c: Garment) => o.items.reduce((s, g) => s + colorMatch(c.color, g.color), 0) / o.items.length
+    - 0.1 * Math.abs(c.formality - Math.max(...o.items.map(g => g.formality)))
+  return list
+    .filter(c => c.slot === 'outer' && !o.items.includes(c) && c.seasons.includes('cold')
+      && (isHeavy(c) ? days.some(d => coatSuits(c, o.items, d)) : o.items.every(g => pairScore(c, g) >= TUNING.minPair)))
+    .sort((a, b) => score(b) - score(a))
+}
+
+/** The outfit with a coat on, in the order you put things on. */
+export function withCoat(o: Outfit, coat?: Garment): Outfit {
+  if (!coat) return o
+  const at = o.items.findIndex(g => g.slot === 'bottom')
+  return { ...o, items: [...o.items.slice(0, at), coat, ...o.items.slice(at)] }
+}
+
+/** Winter outfits as you would leave the house: with the best coat you own on top. */
+export const finished = (o: Outfit, owned: Garment[]): Outfit =>
+  o.items.some(g => g.slot === 'outer') ? o : withCoat(o, coatsOver(owned, o)[0])
 
 /** The best outfits first, each as different as possible from the ones before it. */
 export function varied(outfits: Outfit[], limit: number): Outfit[] {
@@ -181,7 +231,7 @@ export function varied(outfits: Outfit[], limit: number): Outfit[] {
 
 function contextScores(items: Garment[], weights: Weights): ContextScore[] {
   return OCCASIONS.filter(o => weights[o]).flatMap(occasion => SEASONS.map(season => {
-    const g = grid(items, occasion, season)
+    const g = grid(items, [occasion], season)
     const eff = effective(g, season)
     // Reaches 0.8 when there are exactly enough different outfits
     const coverage = 1 - Math.exp((-1.61 * eff) / (weights[occasion] * TUNING.weeksNoRepeat))
@@ -194,11 +244,16 @@ function totalOf(contexts: ContextScore[], weights: Weights): number {
   return (100 * contexts.reduce((s, c) => s + c.coverage * weights[c.occasion], 0)) / days / SEASONS.length
 }
 
+const differentOf = (items: Garment[], weights: Weights) =>
+  SEASONS.reduce((sum, season) => sum + effective(seasonGrid(items, weights, season), season, false), 0)
+
 export function scoreWardrobe(items: Garment[], weights: Weights): WardrobeScore {
   const contexts = contextScores(items, weights)
-  const seen = new Set<string>()
-  for (const c of contexts) if (c.count) outfitsFor(items, c.occasion, c.season).forEach(o => seen.add(key(o)))
-  return { total: totalOf(contexts, weights), contexts, outfitCount: seen.size }
+  return {
+    total: totalOf(contexts, weights), contexts,
+    outfitCount: SEASONS.reduce((n, season) => n + seasonGrid(items, weights, season).count, 0),
+    different: differentOf(items, weights),
+  }
 }
 
 const key = (o: Outfit) => o.items.map(g => g.id).sort().join('+')
@@ -237,13 +292,21 @@ export function suggest(owned: Garment[], weights: Weights, limit = 6): Suggesti
     // Keep the list varied: at most two colours of the same kind
     if (picked.filter(p => p.candidate.kind === s.candidate.kind).length < 2) picked.push(s)
   }
-  return picked.map(({ candidate, contexts, gain }) => ({
+  const now = differentOf(owned, weights)
+  const list: Suggestion[] = picked.map(({ candidate, contexts, gain }) => ({
     label: candidate.name,
     candidate,
     gain,
-    newOutfits: newOutfitsWith(owned, candidate, weights).length,
+    different: Math.max(0, differentOf([...owned, candidate], weights) - now),
     helps: biggestLift(before, contexts, weights),
   }))
+  // A coat adds no variety, so it gets its own line, and only when most winter outfits lack one
+  const coats = ARCHETYPES.filter(isHeavy).map(candidate => ({ candidate, ...coatNeed(owned, candidate, weights) })).sort((x, y) => y.fresh - x.fresh)
+  const top = coats[0]
+  if (top?.total && top.fresh / top.total > TUNING.coatBuy) {
+    list.push({ label: top.candidate.name, candidate: top.candidate, gain: 0, different: 0, helps: 'cold weather', need: { suits: top.suits, fresh: top.fresh, total: top.total } })
+  }
+  return list
 }
 
 function biggestLift(before: ContextScore[], after: ContextScore[], weights: Weights): string {
@@ -253,6 +316,17 @@ function biggestLift(before: ContextScore[], after: ContextScore[], weights: Wei
     if (d > lift) { lift = d; best = c }
   })
   return best ? `${best.occasion}, ${best.season} weather` : ''
+}
+
+function coatReasons({ suits, fresh, total }: { suits: number; fresh: number; total: number }, twin?: string): string[] {
+  if (!total) return ['A heavy coat goes over a finished winter outfit. Add a top, a layer, a bottom and shoes first.']
+  if (!suits) return [`Goes over none of your ${total} winter outfits.`]
+  const out = [`Goes over ${suits} of your ${total} winter outfits.`]
+  out.push(!fresh ? 'A heavy coat you own already covers all of them.'
+    : fresh === suits ? 'You own no heavy coat for them yet.'
+    : `You own no heavy coat yet for ${fresh} of them.`)
+  if (twin) out.push(`Close to your ${twin}.`)
+  return out
 }
 
 export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: Weights): PurchaseReport {
@@ -268,12 +342,24 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
     .map(garment => ({ garment, similarity: similarity(garment, candidate) }))
     .filter(d => d.similarity > 0.55)
     .sort((a, b) => b.similarity - a.similarity)
+  const different = Math.max(0, after.different - before.different)
+  if (isHeavy(candidate)) {
+    const { outfits, ...need } = coatNeed(owned, candidate, weights)
+    const share = need.total ? need.fresh / need.total : 0
+    return {
+      candidate, before, after, gain, efficiency: share, different, duplicates, need,
+      verdict: share > TUNING.coatBuy ? 'buy' : share >= TUNING.coatMaybe ? 'maybe' : 'skip',
+      newOutfits: outfits.map(o => withCoat(o, candidate)).sort((a, b) => b.quality - a.quality),
+      reasons: coatReasons(need, duplicates[0]?.garment.name),
+      costPerOutfit: candidate.price && need.fresh ? candidate.price / need.fresh : undefined,
+    }
+  }
   const verdict = !newOutfits.length ? 'skip' : efficiency >= TUNING.buyAt ? 'buy' : efficiency >= TUNING.maybeAt ? 'maybe' : 'skip'
 
   const reasons: string[] = []
   if (!newOutfits.length) reasons.push('It completes no outfit with what you own.')
   else {
-    reasons.push(`Adds ${newOutfits.length} ${newOutfits.length === 1 ? 'outfit' : 'outfits'} and ${gain.toFixed(1)} points.`)
+    reasons.push(`Adds ${different < 1 ? 'less than one clearly different outfit' : `about ${Math.round(different)} clearly different ${Math.round(different) === 1 ? 'outfit' : 'outfits'}`} and ${gain.toFixed(1)} points.`)
     reasons.push(gain < 0.5
       ? 'Those outfits look almost the same as ones you already have.'
       : `Helps most with ${biggestLift(before.contexts, after.contexts, weights)}.`)
@@ -283,8 +369,8 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
     ? 'Thin fabric, so it counts for less at work.'
     : 'Feel the fabric first: a thin one is worth less at work.')
   return {
-    candidate, verdict, before, after, gain, efficiency, newOutfits, duplicates, reasons,
-    costPerOutfit: candidate.price && newOutfits.length ? candidate.price / newOutfits.length : undefined,
+    candidate, verdict, before, after, gain, efficiency, different, newOutfits, duplicates, reasons,
+    costPerOutfit: candidate.price && newOutfits.length ? candidate.price / Math.max(1, different) : undefined,
   }
 }
 
@@ -292,7 +378,8 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
 export function rankOwned(owned: Garment[], weights: Weights): { garment: Garment; value: number }[] {
   const total = (items: Garment[]) => totalOf(contextScores(items, weights), weights)
   const full = total(owned)
-  return owned
+  // Heavy coats are kept for warmth, not for variety
+  return owned.filter(g => !isHeavy(g))
     .map(garment => ({ garment, value: Math.max(0, full - total(owned.filter(g => g.id !== garment.id))) }))
     .sort((a, b) => a.value - b.value)
 }
