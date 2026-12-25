@@ -85,6 +85,24 @@ describe('sync between two devices', () => {
     expect(await (await phone.store.blob(part('back')))!.text()).toBe('better')
     expect(await phone.store.blob(part('leg-back-front'))).toBeUndefined()
   })
+  it('keeps a newer edit when the other device only read the details of an old copy', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a', 'Tee')]); await phone.sync()
+    const pc = await device(); await pc.sync()
+    await tick(); await phone.store.saveGarments([g('a', 'Heavy tee', { formality: 3 })])
+    await tick(); await pc.store.saveGarments([{ ...pc.store.snapshot().garments[0], details: 'boxy' }])
+    await pc.sync(); await phone.sync(); await pc.sync()
+    for (const d of [phone, pc]) expect(d.store.snapshot().garments[0]).toMatchObject({ name: 'Heavy tee', formality: 3, details: 'boxy' })
+    expect(await phone.pending()).toBe(false)
+  })
+  it('asks nothing when two devices read the same old piece in different words', async () => {
+    const a = await device(), b = await device()
+    await legacy(a, [g('a')]); await legacy(b, [g('a')])
+    await a.store.saveGarments([g('a', 'a', { details: 'boxy' })]); await b.store.saveGarments([g('a', 'a', { details: 'wide' })])
+    await a.sync()
+    expect('conflicts' in (await b.sync())).toBe(false)
+    await a.sync()
+    expect(a.store.snapshot().garments[0].details).toBe(b.store.snapshot().garments[0].details)
+  })
   it('does nothing to Drive when nothing changed', async () => {
     const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync()
     const before = drive.length; calls = []

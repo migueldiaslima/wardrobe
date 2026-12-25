@@ -22,6 +22,7 @@ let current: Garment[] | undefined
 let currentSettings: Settings | undefined
 export const WEIGHTS = 'set:weights', PEOPLE = 'set:people'
 export const isSample = (id: string) => id.startsWith('demo-')
+const onlyRead = (now: Garment, before?: Garment) => !!before && before.details === undefined && same({ ...now, details: undefined }, { ...before, details: undefined })
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 async function read<T>(k: string): Promise<T | undefined> {
@@ -45,9 +46,13 @@ export const store = {
     stamps = (await read<Stamps>('sync:stamps')) ?? {}
     return (current = await read<Garment[]>('garments'))
   },
+  /**
+   * Details the app read by itself get no edit time: on another device this piece may have a newer edit that has
+   * not arrived yet, and that one must win.
+   */
   saveGarments(next: Garment[]) {
     const before = new Map((current ?? []).map(g => [g.id, g])), now = Date.now()
-    for (const g of next) { if (!isSample(g.id) && !same(g, before.get(g.id))) stamps[g.id] = now; before.delete(g.id) }
+    for (const g of next) { if (!isSample(g.id) && !same(g, before.get(g.id)) && !onlyRead(g, before.get(g.id))) stamps[g.id] = now; before.delete(g.id) }
     for (const id of before.keys()) if (!isSample(id)) stamps[id] = now
     current = next
     return Promise.all([write('sync:stamps', { ...stamps }), write('garments', next)])

@@ -18,6 +18,9 @@ export interface SyncState {
   conflicts: string[]
 }
 
+/** True while the app works through a list by itself. Syncs less often, so the list of older versions stays useful. */
+export const calm = { on: false }
+
 /** Elements that need the tap for themselves: pickers, fields, links, and buttons that open another app. */
 const OWN = 'input,select,textarea,label,a,[data-own]'
 const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -103,7 +106,7 @@ export function useSync(ready: boolean, adopted: (garments: Garment[] | undefine
       l.changed = true
       if (l.busy) return
       clearTimeout(l.timer)
-      l.timer = window.setTimeout(auto, 3000)
+      l.timer = window.setTimeout(auto, calm.on ? 30_000 : 3000)
     })
     document.addEventListener('click', onTap)
     document.addEventListener('visibilitychange', onSeen)

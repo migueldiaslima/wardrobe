@@ -6,8 +6,9 @@ import { takeShared } from '../store/share'
 import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
 import { intake } from '../vision/intake'
+import { useDetails } from '../vision/useDetails'
 import { shrink } from '../vision/image'
-import { useSync, type Sync } from '../sync/useSync'
+import { calm, useSync, type Sync } from '../sync/useSync'
 import { Compare, VERDICT } from './Compare'
 import { GarmentForm } from './GarmentForm'
 import { Outfits } from './Outfits'
@@ -16,6 +17,7 @@ import { TryOn } from './TryOn'
 import { Bar, OutfitCard, Pic, SureButton, cap, useBlobUrl } from './parts'
 
 const PREVIEW = import.meta.env.VITE_PREVIEW === '1'
+const NONE: Garment[] = []
 const isSample = (g: Garment) => g.id.startsWith('demo-')
 const RAILS: [Slot, string][] = [['top', 'Tops'], ['mid', 'Layers'], ['outer', 'Coats'], ['bottom', 'Bottoms'], ['shoes', 'Shoes']]
 const TABS = ['Wardrobe', 'Outfits', 'Shop', 'Try on', 'Settings'] as const
@@ -57,6 +59,9 @@ export function App() {
   const show = (next: Garment[]) => { latest.current = next; setGarments(next) }
   const save = (next: Garment[]) => { show(next); store.saveGarments(next) }
   const sync = useSync(!!garments, (g, s) => { setSettings(s); if (g) show(g) })
+  const reading = useDetails(garments ?? NONE, settings.geminiKey, !PREVIEW && !!garments && !busy && !sync.busy && (!sync.on || sync.synced),
+    (id, details) => save(latest.current.map(g => (g.id === id ? { ...g, details } : g))))
+  calm.on = reading.busy
   const saveQueue = (next: string[]) => { setQueue(next); store.saveReview(next) }
   const saveSettings = (s: Settings) => { setSettings(s); store.saveSettings(s) }
   const all = garments ?? []
@@ -159,6 +164,7 @@ export function App() {
         </div>}
         <SyncLine sync={sync} />
         {busy && <p className="note strip" role="status">{busy}</p>}
+        {!busy && reading.busy && <p className="syncline">Reading details, {reading.left} left</p>}
         {error && <p className="note strip bad" role="alert">{error}</p>}
         {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
           Check {waiting.length} new {waiting.length === 1 ? 'piece' : 'pieces'}</button>}
@@ -179,7 +185,7 @@ export function App() {
         onClose={() => (draft.discard ? remove(draft.g) : setDraft(undefined))}
         onSave={g => {
           const base = draft.isNew && g.status === 'owned' && !PREVIEW ? all.filter(x => !isSample(x)) : all
-          save(base.some(x => x.id === g.id) ? base.map(x => (x.id === g.id ? g : x)) : [...base, g])
+          save(base.some(x => x.id === g.id) ? base.map(x => (x.id === g.id ? { ...g, details: g.details ?? x.details } : x)) : [...base, g])
           if (g.status === 'candidate') setPicked(g.id)
           setDraft(undefined)
         }}
@@ -188,7 +194,7 @@ export function App() {
         title={review.total > 1 ? `New piece ${review.total - waiting.length + 1} of ${review.total}` : 'New piece'}
         note={review.notes[current.id] ?? 'Filled in from the photo. Correct anything that is off.'}
         saveLabel="Looks right" closeLabel="Later" onClose={() => setReview(undefined)}
-        onSave={g => { save(latest.current.map(x => (x.id === g.id ? g : x))); reviewed(g.id) }}
+        onSave={g => { save(latest.current.map(x => (x.id === g.id ? { ...g, details: g.details ?? x.details } : x))); reviewed(g.id) }}
         onDelete={() => { remove(current); reviewed(current.id) }} />}
     </>
   )
