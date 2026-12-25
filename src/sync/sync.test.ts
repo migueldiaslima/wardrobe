@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Garment } from '../types'
+import { merge } from './merge'
+
+// A pretend Google Drive that every pretend device shares
+interface F { id: string; name: string; createdTime: string; body: Blob }
+let drive: F[] = [], n = 0, clock = Date.parse('2026-12-25T10:00:00Z'), calls: string[] = []
+const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status })
+
+async function google(url: string, init: RequestInit = {}): Promise<Response> {
+  const u = new URL(url), method = init.method ?? 'GET'
+  calls.push(`${method} ${u.pathname}`)
+  if ((init.headers as any).Authorization !== 'Bearer pass') return json({}, 401)
+  const id = u.pathname.split('/files/')[1]
+  if (method === 'DELETE') { drive = drive.filter(f => f.id !== id); return new Response(null, { status: 204 }) }
+  if (id) return new Response(drive.find(f => f.id === id)!.body)
+  if (method === 'GET') { expect(u.searchParams.get('spaces')).toBe('appDataFolder'); return json({ files: [...drive].reverse() }) }
+  const raw = new Uint8Array(await (init.body as Blob).arrayBuffer()), t = new TextDecoder('latin1').decode(raw)
+  const metaStart = t.indexOf('\r\n\r\n') + 4, metaEnd = t.indexOf('\r\n--wardrobe-part', metaStart)
+  const start = t.indexOf('\r\n\r\n', metaEnd) + 4, end = t.lastIndexOf('\r\n--wardrobe-part--')
+  const meta = JSON.parse(new TextDecoder().decode(raw.slice(metaStart, metaEnd)))
+  expect(meta.parents).toEqual(['appDataFolder'])
+  const f = { id: `f${++n}`, name: meta.name, createdTime: new Date(clock += 1000).toISOString(), body: new Blob([raw.slice(start, end)]) }
+  drive.push(f)
+  return json(f)
+}
+
+/** Fresh modules = a separate browser with its own storage. */
+async function device() {
+  vi.resetModules()
+  const [{ store }, s, d, looks] = await Promise.all([import('../store/store'), import('./sync'), import('./drive'), import('../tryon/looks')])
+  ;(globalThis as any).google = { accounts: { oauth2: {
+    initTokenClient: (c: any) => ({ requestAccessToken: () => c.callback({ access_token: 'pass', expires_in: 3599 }) }), hasGrantedAllScopes: () => true, revoke: () => {} } } }
+  await d.signIn()
+  await store.garments(); await store.settings()
+  return { store, ...s, looks, names: () => store.snapshot().garments.map(g => g.name).sort() }
+}
+const g = (id: string, name = id, more: Partial<Garment> = {}): Garment => ({
+  id, name, slot: 'top', kind: 't-shirt', color: '#111111', pattern: 'solid', formality: 2, occasions: ['work'], seasons: ['warm'], status: 'owned', createdAt: 1, ...more })
+const pic = (s: string) => new Blob([s], { type: 'image/jpeg' })
+/** Pieces saved before sync existed: no edit time. */
+async function legacy(d: Awaited<ReturnType<typeof device>>, list: Garment[]) { await d.store.adopt(list, d.store.snapshot().settings, {}) }
+const tick = () => new Promise(r => setTimeout(r, 3))
+
+beforeEach(() => { drive = []; calls = []; vi.stubGlobal('fetch', google) })
+afterEach(() => vi.unstubAllGlobals())
+
+describe('sync between two devices', () => {
+  it('brings pieces, photos, photos of me, weights and looks to an empty device, but never the key', async () => {
+    const phone = await device()
+    await phone.store.saveBlob(pic('tee'), 'img:a'); await phone.store.saveBlob(pic('me'), 'img:me')
+    await phone.store.saveGarments([g('a', 'Tee', { imageId: 'img:a' }), g('b', 'Shirt')])
+    await phone.store.saveSettings({ ...phone.store.snapshot().settings, geminiKey: 'SECRET-KEY', allowPaid: true, personImageIds: ['img:me'], weights: { work: 4, casual: 3, evening: 0, sport: 0 } })
+    await phone.looks.keepStill(pic('look'), 'look:v1:1K:img:me:a+b', { a: 'Tee' }); await phone.looks.saveClip(new Blob(['clip'], { type: 'video/mp4' }), 'look:v1:1K:img:me:a+b')
+    await phone.sync()
+    const pc = await device()
+    const r = await pc.sync()
+    expect(pc.names()).toEqual(['Shirt', 'Tee'])
+    expect('settings' in r && r.settings).toMatchObject({ geminiKey: '', personImageIds: ['img:me'], weights: { work: 4 } })
+    expect('settings' in r && r.settings.allowPaid).toBeFalsy()
+    expect(await (await pc.store.blob('img:a'))!.text()).toBe('tee')
+    expect(await (await pc.store.blob('img:me'))!.text()).toBe('me')
+    expect(Object.keys(await pc.looks.readIndex())).toHaveLength(1)
+    expect((await pc.store.blob('look:v1:1K:img:me:a+b:turn'))!.type).toBe('video/mp4')
+    for (const f of drive) expect(await f.body.text()).not.toContain('SECRET-KEY')
+  })
+
+  it('does nothing to Drive when nothing changed', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync()
+    const before = drive.length; calls = []
+    await phone.sync()
+    expect(drive).toHaveLength(before)
+    expect(calls.some(c => c.startsWith('POST'))).toBe(false)
+    expect(await phone.pending()).toBe(false)
+  })
+
+  it('combines different edits, keeps the newest of the same piece, and carries deletions over', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a'), g('b'), g('c')]); await phone.sync()
+    const pc = await device(); await pc.sync(); await tick()
+    await phone.store.saveGarments([g('a', 'a old edit'), g('b', 'b phone'), g('c')]); await tick()
+    await pc.store.saveGarments([g('a', 'a new edit'), g('b'), g('d')])
+    await pc.sync(); await phone.sync(); await pc.sync()
+    expect(phone.names()).toEqual(['a new edit', 'b phone', 'd'])
+    expect(pc.names()).toEqual(phone.names())
+  })
+
+  it('recovers when two devices write at the same moment', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync()
+    const pc = await device(); await pc.sync(); await tick()
+    await phone.store.saveGarments([g('a'), g('p')]); await pc.store.saveGarments([g('a'), g('q')])
+    await Promise.all([phone.sync(), pc.sync()])
+    await phone.sync(); await pc.sync(); await phone.sync()
+    expect(phone.names()).toEqual(['a', 'p', 'q']); expect(pc.names()).toEqual(['a', 'p', 'q'])
+  })
+
+  it('asks when old versions differ, and follows the answer', async () => {
+    const phone = await device(); await legacy(phone, [g('a', 'phone a'), g('x')]); await phone.sync()
+    const pc = await device(); await legacy(pc, [g('a', 'pc a'), g('y')])
+    const count = drive.length
+    expect(await pc.sync()).toEqual({ conflicts: ['pc a'] })
+    expect(drive).toHaveLength(count); expect(pc.names()).toEqual(['pc a', 'y'])
+    await pc.sync('here'); await phone.sync()
+    expect(phone.names()).toEqual(['pc a', 'x', 'y']); expect(pc.names()).toEqual(phone.names())
+  })
+
+  it('keeps an edit made while the sync was running', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync(); await tick()
+    const pc0 = await device(); await pc0.sync(); await pc0.store.saveBlob(pic('z'), 'img:z')
+    await pc0.store.saveGarments([g('a'), g('z', 'z', { imageId: 'img:z' })]); await pc0.sync(); await tick()
+    // The edit lands while the new photo is still downloading
+    const photo = drive.find(f => f.name !== 'state.json')!.id
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.includes(photo)) await phone.store.saveGarments([g('a', 'edited'), g('new')])
+      return google(url, init)
+    })
+    await phone.sync()
+    expect(phone.names()).toEqual(['edited', 'new', 'z'])
+    expect(await phone.pending()).toBe(true)
+    await phone.sync(); const pc = await device(); await pc.sync()
+    expect(pc.names()).toEqual(['edited', 'new', 'z'])
+  })
+
+  it('does not erase a photo for everyone when one device lost it', async () => {
+    const phone = await device(); await phone.store.saveBlob(pic('tee'), 'img:a'); await phone.store.saveGarments([g('a', 'a', { imageId: 'img:a' })]); await phone.sync()
+    await phone.store.removeBlob('img:a'); await phone.sync()
+    expect(await (await phone.store.blob('img:a'))!.text()).toBe('tee')
+  })
+
+  it('removes a deleted look everywhere', async () => {
+    const k = 'look:v1:1K:img:me:a'
+    const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.looks.keepStill(pic('x'), k, {}); await phone.sync()
+    const pc = await device(); await pc.sync(); expect(Object.keys(await pc.looks.readIndex())).toHaveLength(1)
+    await pc.looks.deleteLook(k); await pc.sync(); await phone.sync()
+    expect(Object.keys(await phone.looks.readIndex())).toHaveLength(0); expect(await phone.store.blob(k)).toBeUndefined()
+  })
+
+  it('goes back to an older version on every device', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a'), g('b')]); await phone.sync(); await tick()
+    await phone.store.saveGarments([]); await phone.sync(); expect(phone.names()).toEqual([])
+    const v = await phone.versions(); await tick(); await phone.goBack(v[1])
+    expect(phone.names()).toEqual(['a', 'b'])
+    const pc = await device(); await pc.sync(); expect(pc.names()).toEqual(['a', 'b'])
+  })
+
+  it('never uploads the sample wardrobe, and leaves it on screen when Drive is empty', async () => {
+    const phone = await device(); const { DEMO } = await import('../engine/demo'); await phone.store.saveGarments(DEMO)
+    const r = await phone.sync()
+    expect('garments' in r && r.garments).toBeFalsy()
+    for (const f of drive) expect(await f.body.text()).not.toContain('demo-')
+  })
+
+  it('changes nothing here when Drive fails', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a')])
+    vi.stubGlobal('fetch', async () => { throw new TypeError('offline') })
+    await expect(phone.sync()).rejects.toThrow('No connection'); expect(phone.names()).toEqual(['a'])
+    vi.stubGlobal('fetch', async () => json({}, 401))
+    await expect(phone.sync()).rejects.toThrow('Tap to sync')
+  })
+
+  it('deletes the copy in Drive on request and keeps the device as it is', async () => {
+    const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync(); await phone.erase()
+    expect(drive).toEqual([]); expect(phone.names()).toEqual(['a'])
+  })
+})
+
+it('keeps the newest five versions and one per day for two weeks', async () => {
+  const { retained } = await import('./sync')
+  const now = Date.parse('2026-12-25T12:00:00Z'), h = 3_600_000
+  const f = (hours: number, i: number) => ({ id: `${i}`, name: 'state.json', createdTime: new Date(now - hours * h).toISOString() })
+  const list = [1, 2, 3, 4, 5, 6, 7, 30, 31, 24 * 20].map(f)
+  expect(retained(list, now).map(x => x.id)).toEqual(['0', '1', '2', '3', '4', '7'])
+})
+
+it('treats a missing entry as new, not as deleted', () => {
+  expect(merge({ a: { v: 1, at: 5 } }, {}).merged).toEqual({ a: { v: 1, at: 5 } })
+})

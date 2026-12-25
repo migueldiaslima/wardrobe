@@ -165,7 +165,7 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     {error && <p className="note bad" role="alert">{error}</p>}
     {setup.length > 0 && <p className="note">Try-on needs {setup.join(' and ')}. <button className="link" onClick={goSettings}>Open Settings</button></p>}
     {noPhoto.length > 0 && <p className="note">No photo yet: {noPhoto.map(g => g.name).join(', ')}.</p>}
-    <div className="row">
+    <div className="row" data-own>
       {sent && <button className="main" disabled={!!busy} onClick={paste}>Paste the picture</button>}
       {sent && <button disabled={!!busy} onClick={() => stillFile.current?.click()}>Choose the picture</button>}
       <button className={paid || sent ? '' : 'main'} disabled={blocked} onClick={handOff}>{sent ? 'Send again' : 'Send to Gemini'}</button>
@@ -176,14 +176,14 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
     </div>
     {sent ? <p className="fine">In Gemini, copy the finished picture, come back and tap Paste the picture. If you saved it instead, tap Choose the picture.</p>
       : !paid && <p className="fine">Sends your photos in order and copies the prompt. In Gemini, long press the message box and paste the text, then send. No API cost.</p>}
-    {paid && <div className="row paid">
+    {paid && <div className="row paid" data-own>
       <button className="main" disabled={blocked} onClick={make}>{still ? 'Make it again' : 'Dress me'}</button>
       {still && <button disabled={!!busy} onClick={spin}>{turn ? 'Film again, $0.42' : 'Turn around, $0.42'}</button>}
       <label className="inline">Size<select id="t-size" value={size} onChange={e => setSize(e.target.value as '1K' | '2K')}><option value="1K">1K, about $0.04</option><option value="2K">2K, about $0.06</option></select></label>
     </div>}
-    <div className="row paid"><button disabled={!on.length} onClick={() => copy(tryOnPrompt(Math.max(1, settings.personImageIds.length), inOrder(on.map(garment => ({ garment }))).map(x => x.garment)))
+    <div className="row paid" data-own><button disabled={!on.length} onClick={() => copy(tryOnPrompt(Math.max(1, settings.personImageIds.length), inOrder(on.map(garment => ({ garment }))).map(x => x.garment)))
       .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, () => setError('Could not copy.'))}>{copied ? 'Copied' : 'Copy prompt'}</button></div>
-    {still && <section><h3>Turning clip</h3><div className="row">
+    {still && <section><h3>Turning clip</h3><div className="row" data-own>
       {turn && <button onClick={() => setShowStill(!showStill)}>{showStill ? 'Show the clip' : 'Show the still'}</button>}
       {!turn && <button disabled={!!busy} onClick={prepareClip}>Save still, copy prompt</button>}
       <button disabled={!!busy} onClick={() => clipFile.current?.click()}>{turn ? 'Replace the clip' : 'Add the clip'}</button>

@@ -14,8 +14,15 @@ Static web app, no server. React, TypeScript, Vite. Data and photos stay in the 
 | `src/engine/` | Outfits, coverage score, purchase verdict, suggestions | A Engine |
 | `src/tryon/`, `src/gemini/`, `src/ui/TryOn.tsx` | Try-on stills, turning clip, Google client | B Try-on |
 | `src/ui/` (rest), `src/store/`, `public/` | Screens, storage, backup | C App |
+| `src/sync/`, `src/ui/SyncPanel.tsx` | Sync through the user's own Google Drive | Orchestrator only |
 | `src/vision/`, `tools/` | Photo to garment data, cutouts | G1 Intake |
 | `tests/e2e/`, `docs/QA.md` | Browser testing | G2 Tester |
+
+## Sync
+- Only the hidden app folder in Drive (`drive.appdata`). Never ask Google for a wider permission.
+- The access pass stays in memory. Never write it to storage. The first tap after opening gets a new one.
+- The Gemini key and the "Allow paid" setting never leave the device.
+- Buttons that open a picker, the share menu or the clipboard carry `data-own`, so the first tap is not used for the sync.
 
 ## Rules
 1. Edit only files you own. To change anything else, write the request in your pull request text.

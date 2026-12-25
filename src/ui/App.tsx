@@ -6,10 +6,12 @@ import { takeShared } from '../store/share'
 import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
 import { cropImage, shrink } from '../vision/image'
+import { useSync, type Sync } from '../sync/useSync'
 import { tagGarment } from '../vision/tag'
 import { Compare, VERDICT } from './Compare'
 import { GarmentForm } from './GarmentForm'
 import { Outfits } from './Outfits'
+import { SyncLine, SyncPanel } from './SyncPanel'
 import { TryOn } from './TryOn'
 import { Bar, OutfitCard, Pic, SureButton, cap, useBlobUrl } from './parts'
 
@@ -54,6 +56,7 @@ export function App() {
 
   const show = (next: Garment[]) => { latest.current = next; setGarments(next) }
   const save = (next: Garment[]) => { show(next); store.saveGarments(next) }
+  const sync = useSync(!!garments, (g, s) => { setSettings(s); if (g) show(g) })
   const saveQueue = (next: string[]) => { setQueue(next); store.saveReview(next) }
   const saveSettings = (s: Settings) => { setSettings(s); store.saveSettings(s) }
   const all = garments ?? []
@@ -156,6 +159,7 @@ export function App() {
           <h2>What is this picture?</h2>
           <div className="row"><button className="main grow" onClick={() => lookResult(asking)}>Try-on picture</button><button className="grow" onClick={() => shopPiece(asking)}>Shop piece</button></div>
         </div>}
+        <SyncLine sync={sync} />
         {busy && <p className="note strip" role="status">{busy}</p>}
         {error && <p className="note strip bad" role="alert">{error}</p>}
         {tab === 'Wardrobe' && waiting.length > 0 && !busy && <button className="main waiting" onClick={() => setReview({ total: waiting.length, notes: {} })}>
@@ -169,7 +173,7 @@ export function App() {
           onBought={g => save(all.map(x => (x.id === g.id ? { ...x, status: 'owned' } : x)))} onDrop={remove}
           onTry={tryLook} />}
         {tab === 'Try on' && <TryOn garments={all} settings={settings} wear={wear} setWear={setWear} goSettings={() => setTab('Settings')} />}
-        {tab === 'Settings' && <SettingsView settings={settings} save={saveSettings} garments={all}
+        {tab === 'Settings' && <SettingsView sync={sync} settings={settings} save={saveSettings} garments={all}
           restored={r => { show(r.garments); setSettings(r.settings) }} clearAll={() => save([])} />}
       </main>
       <nav>{TABS.map(t => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => { setTab(t); setError(''); scrollTo(0, 0) }}>{t}</button>)}</nav>
@@ -195,7 +199,7 @@ export function App() {
 function PhotoButton({ children, onPhotos, multiple, main }: { children: string; onPhotos: (f: FileList | null) => void; multiple?: boolean; main?: boolean }) {
   const ref = useRef<HTMLInputElement>(null)
   return <>
-    <button className={main ? 'main' : ''} onClick={() => ref.current?.click()}>{children}</button>
+    <button data-own className={main ? 'main' : ''} onClick={() => ref.current?.click()}>{children}</button>
     <input ref={ref} hidden type="file" accept="image/*" multiple={multiple} onChange={e => { onPhotos(e.target.files); e.target.value = '' }} />
   </>
 }
@@ -288,8 +292,8 @@ function Person({ id, onRemove }: { id: string; onRemove: () => void }) {
   return <figure className="person">{url && <img src={url} alt="Your photo" />}<button onClick={onRemove}>Remove</button></figure>
 }
 
-function SettingsView({ settings, save, garments, restored, clearAll }: {
-  settings: Settings; save: (s: Settings) => void; garments: Garment[]; restored: (r: { garments: Garment[]; settings: Settings }) => void; clearAll: () => void
+function SettingsView({ sync, settings, save, garments, restored, clearAll }: {
+  sync: Sync; settings: Settings; save: (s: Settings) => void; garments: Garment[]; restored: (r: { garments: Garment[]; settings: Settings }) => void; clearAll: () => void
 }) {
   const [msg, setMsg] = useState('')
   const [photoMsg, setPhotoMsg] = useState('')
@@ -309,16 +313,17 @@ function SettingsView({ settings, save, garments, restored, clearAll }: {
   return <>
     <header><h1>Settings</h1></header>
     {!PREVIEW && <>
+    <SyncPanel sync={sync} />
     <section className="panel"><h2>Backup</h2><p>One file with every piece and photo. Clearing browser data deletes the wardrobe, so keep a copy.</p>
-      <div className="row"><button className="main" onClick={backup}>Save backup</button><button onClick={() => file.current?.click()}>Restore</button>
-        <SureButton sure="Tap again to empty it" onSure={() => { clearAll(); setMsg('Wardrobe emptied.') }}>Empty wardrobe</SureButton></div>
+      <div className="row" data-own><button className="main" onClick={backup}>Save backup</button><button onClick={() => file.current?.click()}>Restore</button>
+        <SureButton sure={sync.on ? 'Tap again to empty it on all devices' : 'Tap again to empty it'} onSure={() => { clearAll(); setMsg('Wardrobe emptied.') }}>Empty wardrobe</SureButton></div>
       <input ref={file} hidden type="file" accept="application/json,.json" onChange={async e => {
         const f = e.target.files?.[0]; e.target.value = ''
         if (f) try { restored(await importBackup(f, settings.geminiKey)); setMsg('Backup restored.') } catch (err) { setMsg((err as Error).message) }
       }} />
       {msg && <p role="status">{msg}</p>}
     </section>
-    <section className="panel"><h2>Photos of you</h2><p>Full body from the front first, then three-quarter, then face. They leave this phone only when you send them for a try-on.</p>
+    <section className="panel"><h2>Photos of you</h2><p>Full body from the front first, then three-quarter, then face. They leave this device only for a try-on, or to your own Drive if you turn on sync.</p>
       <div className="scroller">{settings.personImageIds.map(id => <Person key={id} id={id} onRemove={() => { store.removeBlob(id); save({ ...settings, personImageIds: settings.personImageIds.filter(x => x !== id) }) }} />)}</div>
       <PhotoButton main multiple onPhotos={addPerson}>Add photos of me</PhotoButton>
       {photoMsg && <p className="note bad" role="alert">{photoMsg}</p>}

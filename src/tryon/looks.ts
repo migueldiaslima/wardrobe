@@ -33,12 +33,14 @@ function parse(key: string): Pick<Look, 'key' | 'ids' | 'people'> | undefined {
   return m && !key.endsWith(':turn') ? { key, people: m[1], ids: m[2].split('+') } : undefined
 }
 
-async function readIndex(): Promise<Record<string, { names: Names; at: number }>> {
+export type LookIndex = Record<string, { names: Names; at: number }>
+
+export async function readIndex(): Promise<LookIndex> {
   const b = await store.blob(INDEX)
   return b ? JSON.parse(await b.text()) : {}
 }
 
-const writeIndex = (index: Awaited<ReturnType<typeof readIndex>>) =>
+export const writeIndex = (index: LookIndex) =>
   store.saveBlob(new Blob([JSON.stringify(index)], { type: 'application/json' }), INDEX)
 
 /** Every saved look, newest first. Looks saved before the index existed come last. */
