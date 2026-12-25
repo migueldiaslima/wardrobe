@@ -37,6 +37,12 @@ it('matches pictures by code in any order, and keeps looks that exist', async ()
   expect(r).toEqual({ added: 2, there: 1, unknown: ['IMG_1.jpg'], failed: [] })
   expect(await (await store.blob(a))!.text()).toBe('first'); expect(await (await store.blob(b))!.text()).toBe('second'); expect(await (await store.blob(c))!.text()).toBe('old')
 })
+it('replaces a look only when the name says new', async () => {
+  const a = key(list[0])
+  await store.saveBlob(file('x', 'old'), a)
+  expect(await addBatch([file(`${codeOf(a)}-new.jpg`, 'better')], list, me)).toMatchObject({ added: 1, there: 0 })
+  expect(await (await store.blob(a))!.text()).toBe('better')
+})
 it('goes on after a picture it cannot read', async () => {
   const [a, b] = list.map(key)
   expect(await addBatch([file(`${codeOf(a)}.jpg`, 'bad'), file(`${codeOf(b)}.jpg`)], list, me)).toMatchObject({ added: 1, failed: [`${codeOf(a)}.jpg`] })

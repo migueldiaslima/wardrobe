@@ -5,7 +5,7 @@ import { addBatch, batchText, libraryFiles, nextBatch } from '../../tryon/batch'
 import { copy } from './ByHand'
 import { saveFile } from './save'
 
-const SIZES = [3, 10, 20]
+const SIZES = [3, 10, 30]
 
 /** Many front photos through Flow, free. Made so that an assistant can do the steps in between. */
 export function Batch({ outfits, settings, has }: { outfits: Outfit[]; settings: Settings; has: Set<string> }) {

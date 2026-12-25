@@ -57,7 +57,7 @@ const fix = (note?: string) => (note && line(note) ? `\nImportant: ${sentence(li
 export function frontText(pieces: Garment[], note?: string): string {
   return `Photorealistic full-body studio photo of the person in the attached photos, facing the camera, arms relaxed slightly away from the body. The person wears exactly the attached clothes, nothing else.
 ${worn(pieces).map(g => front(g, pieces)).join('\n')}
-Copy colours, stripes, buttons, stitching and logos exactly from the photos. Keep the face, hair, height and body exactly. Do not slim the clothes. Background: plain warm beige studio wall and floor, clearly sand coloured, never white, grey or cream like the walls in the attached photos. Soft light, head to shoes in frame, no text.${fix(note)}`
+Copy colours, stripes, buttons, stitching and logos exactly from the photos. Keep the face, hair, height and body exactly. Do not slim the clothes. The clothes hang clean and pressed, with only a few soft natural folds. Copy no clothes, creases or wrinkles from the photos of the person. Background: plain warm beige studio wall and floor, clearly sand coloured, never white, grey or cream like the walls in the attached photos. Soft light, head to shoes in frame, no text.${fix(note)}`
 }
 
 const VIEW = {

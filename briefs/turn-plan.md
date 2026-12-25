@@ -47,3 +47,4 @@ Miguel prefers not to spend the credit on looks. `src/tryon/batch.ts` makes a li
 - Every picture is named with its code (`look-` and 8 characters). The app matches files to outfits by that code, in any order.
 - Small batches. The assistant stops at the first notice about unusual activity or a check, and never tries to get around it.
 - One of the first three pictures came out nearly white behind him, like the wall in his own photos. The front text now names the wall colour and says what it is not.
+- Navy trousers came out very creased once, probably copied from the trousers in his own photo. The front text now asks for pressed clothes and says to copy no clothes or creases from the photos of him.

@@ -49,7 +49,10 @@ export const batchText = (batch: BatchItem[]): string => batch.map((b, i) =>
 
 export interface Added { added: number; there: number; unknown: string[]; failed: string[] }
 
-/** Saves finished pictures by the code in their name. A look that exists stays, because a new front photo would remove its turn. */
+/**
+ * Saves finished pictures by the code in their name. A look that exists stays, because a new front photo would remove its turn.
+ * With "new" after the code, as in look-12345678-new.jpg, the picture replaces the old one.
+ */
 export async function addBatch(files: File[], outfits: Outfit[], settings: Settings): Promise<Added> {
   const me = people(settings).front, byCode = new Map<string, { key: string; items: Garment[] }>()
   if (me) for (const { items } of outfits) { const key = lookKey(me, items.map(g => g.id)); byCode.set(codeOf(key), { key, items }) }
@@ -57,7 +60,8 @@ export async function addBatch(files: File[], outfits: Outfit[], settings: Setti
   for (const f of files) {
     const look = byCode.get(/look[-_ ]?([0-9a-f]{8})(?![0-9a-f])/i.exec(f.name)?.[1].toLowerCase().replace(/^/, 'look-') ?? '')
     if (!look) { out.unknown.push(f.name); continue }
-    if (await store.blob(look.key)) { out.there++; continue }
+    const replace = /look[-_ ]?[0-9a-f]{8}[-_ ]?new/i.test(f.name)
+    if (!replace && await store.blob(look.key)) { out.there++; continue }
     try { await savePhoto(f, look.key, 'front', Object.fromEntries(look.items.map(g => [g.id, g.name]))); out.added++ } catch { out.failed.push(f.name) }
   }
   return out
