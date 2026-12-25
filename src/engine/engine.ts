@@ -17,7 +17,7 @@ export const TUNING = {
   visibility: {
     warm: { top: 0.9, mid: 0, outer: 0, bottom: 0.7, shoes: 0.4 },
     // The layer comes off indoors, so both pieces are seen about equally
-    cold: { top: 0.75, mid: 0.75, outer: 0.75, bottom: 0.7, shoes: 0.4 },
+    cold: { top: 0.85, mid: 0.85, outer: 0.85, bottom: 0.7, shoes: 0.4 },
   } as Record<Season, Record<Slot, number>>,
   /** What a thin t-shirt is worth at work, next to a dense one */
   thinAtWork: 0.4,
@@ -52,9 +52,16 @@ function patternMatch(a: Garment, b: Garment): number {
   return pats.every(p => p === 'bold') ? 0.35 : pats.includes('bold') && pats.includes('subtle') ? 0.7 : 1
 }
 
+const words = (g: Garment) => `${g.kind} ${g.name}`.toLowerCase()
+/** A polo worn as a layer. A polo neck is a turtleneck, so it does not count. */
+const poloLayer = (g: Garment) => g.slot === 'mid' && /\bpolo\b(?![ -]?neck)|\brugby\b/.test(words(g))
+const collaredTop = (g: Garment) => g.slot === 'top' && /\bpolo\b(?![ -]?neck)|(^| )shirt\b/.test(words(g).replace(/\bt[ -]shirt/g, 'tee'))
+/** Two collars on top of each other. A blazer or an overshirt over a shirt is fine. */
+const twoCollars = (a: Garment, b: Garment) => (poloLayer(a) && collaredTop(b)) || (poloLayer(b) && collaredTop(a))
+
 /** 0 to 1. Do these two pieces work in the same outfit? */
 export const pairScore = remember((a: Garment, b: Garment): number => {
-  if (!overlap(a.occasions, b.occasions) || !overlap(a.seasons, b.seasons)) return 0
+  if (!overlap(a.occasions, b.occasions) || !overlap(a.seasons, b.seasons) || twoCollars(a, b)) return 0
   const d = Math.abs(a.formality - b.formality)
   const formal = d <= 1 ? 1 : d <= 2 ? 0.65 : 0.2
   return formal * patternMatch(a, b) * colorMatch(a.color, b.color)
@@ -318,6 +325,12 @@ function biggestLift(before: ContextScore[], after: ContextScore[], weights: Wei
   return best ? `${best.occasion}, ${best.season} weather` : ''
 }
 
+/** The one way to say how many different outfits a piece adds, so no two places disagree. */
+export const differentText = (n: number): string => {
+  const r = Math.round(n)
+  return r ? `about ${r} clearly different ${r === 1 ? 'outfit' : 'outfits'}` : 'no clearly different outfit'
+}
+
 function coatReasons({ suits, fresh, total }: { suits: number; fresh: number; total: number }, twin?: string): string[] {
   if (!total) return ['A heavy coat goes over a finished winter outfit. Add a top, a layer, a bottom and shoes first.']
   if (!suits) return [`Goes over none of your ${total} winter outfits.`]
@@ -359,7 +372,7 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
   const reasons: string[] = []
   if (!newOutfits.length) reasons.push('It completes no outfit with what you own.')
   else {
-    reasons.push(`Adds ${different < 1 ? 'less than one clearly different outfit' : `about ${Math.round(different)} clearly different ${Math.round(different) === 1 ? 'outfit' : 'outfits'}`} and ${gain.toFixed(1)} points.`)
+    reasons.push(`Adds ${differentText(different)} and ${gain.toFixed(1)} points.`)
     reasons.push(gain < 0.5
       ? 'Those outfits look almost the same as ones you already have.'
       : `Helps most with ${biggestLift(before.contexts, after.contexts, weights)}.`)

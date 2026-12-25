@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_WEIGHTS as W, DEMO, DEMO_CANDIDATES } from './demo'
 import { ARCHETYPES } from './archetypes'
-import { TUNING, coatsOver, evaluatePurchase, finished, isHeavy, outfitsFor, rankOwned, scoreWardrobe, similarity, suggest, varied } from './engine'
+import { TUNING, coatsOver, differentText, evaluatePurchase, finished, isHeavy, outfitsFor, pairScore, rankOwned, scoreWardrobe, similarity, suggest, varied } from './engine'
 import type { Garment, Occasion, Outfit, Season } from '../types'
 import { colorMatch, isNeutral } from './color'
 
@@ -32,6 +32,14 @@ describe('outfits', () => {
     expect(outfitsFor(DEMO, 'casual', 'cold').every(o => o.items.length === 4)).toBe(true)
     expect(outfitsFor(DEMO.filter(g => g.slot !== 'shoes'), 'casual', 'warm')).toHaveLength(0)
   })
+  it('never puts a polo over another collar', () => {
+    const p = (slot: Garment['slot'], kind: string, name = kind): Garment => ({ ...DEMO[7], id: `${slot}${name}`, slot, kind, name, formality: 3, color: '#1b1b1d' })
+    const layer = p('mid', 'knit polo')
+    for (const k of ['knit polo', 'polo shirt', 'oxford shirt', 'shirt']) expect(pairScore(p('top', k), layer), k).toBe(0)
+    for (const k of ['t-shirt', 't shirt', 'crew t-shirt', 'tee', 'henley']) expect(pairScore(layer, p('top', k)), k).toBeGreaterThan(0.45)
+    for (const k of ['crew sweater', 'overshirt', 'unstructured blazer', 'polo neck sweater']) expect(pairScore(p('top', 'polo shirt'), p('mid', k)), k).toBeGreaterThan(0.45)
+    expect(pairScore(p('top', 'polo shirt'), p('outer', 'wool jacket'))).toBeGreaterThan(0.45)
+  })
   it('a clone adds combinations but no variety', () => {
     const base = DEMO.filter(g => g.id !== 'demo-1')
     const clone = { ...base[0], id: 'clone' }
@@ -48,6 +56,9 @@ describe('purchases', () => {
     expect(good.verdict).toBe('buy')
     expect(dup.verdict).toBe('skip')
     expect(dup.duplicates[0].similarity).toBeGreaterThan(0.9)
+  })
+  it('says the same number everywhere', () => {
+    expect([0.3, 0.7, 1.4, 2.6].map(differentText)).toEqual(['no clearly different outfit', 'about 1 clearly different outfit', 'about 1 clearly different outfit', 'about 3 clearly different outfits'])
   })
   it('never reports a negative gain', () => {
     for (const a of [...ARCHETYPES, floral]) expect(evaluatePurchase(DEMO, a, W).gain).toBeGreaterThanOrEqual(0)

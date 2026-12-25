@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Garment, Settings, Slot } from '../types'
 import { DEMO, DEMO_CANDIDATES } from '../engine/demo'
-import { evaluatePurchase, rankOwned, finished, scoreWardrobe, suggest, varied, OCCASIONS } from '../engine/engine'
+import { evaluatePurchase, rankOwned, differentText, finished, scoreWardrobe, suggest, varied, OCCASIONS } from '../engine/engine'
 import { takeShared } from '../store/share'
 import { receiveLook, waitingLook } from '../tryon/looks'
 import { DEFAULT_SETTINGS, exportBackup, importBackup, persistent, store, uid } from '../store/store'
@@ -270,7 +270,7 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
       <dl>
         {r.need ? <><div><dt>Winter outfits</dt><dd>{r.need.suits} of {r.need.total}</dd></div>
           <div><dt>No heavy coat yet</dt><dd>{r.need.fresh}</dd></div></>
-        : <><div><dt>Different outfits</dt><dd>+{Math.round(r.different)} <small>of {r.newOutfits.length} combinations</small></dd></div>
+        : <><div><dt>Different outfits</dt><dd>+{Math.round(r.different)} <small>{r.newOutfits.length} {r.newOutfits.length === 1 ? 'combination' : 'combinations'}</small></dd></div>
           <div><dt>Coverage</dt><dd>{Math.round(r.before.total)} to {Math.round(r.after.total)}</dd></div></>}
         <div><dt>Per outfit</dt><dd>{r.costPerOutfit ? r.costPerOutfit.toFixed(2) : 'No price'}</dd></div>
       </dl>
@@ -288,7 +288,7 @@ function Shop({ owned, reading, candidates, settings, picked, setPicked, onPhoto
       <ol className="next">{next.map(s => <li key={s.label}><span className="hang small"><Pic g={s.candidate} /></span>
         <div className="grow"><b>{cap(s.label)}</b>{s.need
           ? <><Bar value={s.need.fresh / s.need.total} label={s.label} /><small>For warmth: newly covers {s.need.fresh} of your {s.need.total} winter outfits</small></>
-          : <><Bar value={s.gain / next[0].gain} label={s.label} /><small>+{s.gain.toFixed(1)} points, {s.different < 1 ? 'under 1' : Math.round(s.different)} different {Math.round(s.different) > 1 ? 'outfits' : 'outfit'}, mostly {s.helps}</small></>}</div></li>)}</ol>
+          : <><Bar value={s.gain / next[0].gain} label={s.label} /><small>+{s.gain.toFixed(1)} points, {differentText(s.different)}, mostly {s.helps}</small></>}</div></li>)}</ol>
     </section>}
   </>
 }

@@ -46,6 +46,7 @@ Never ask Miguel questions and never wait for his answer. He talks only to the o
 
 ## Scoring model
 - An outfit is top + bottom + shoes. In cold weather it also needs a layer or a light jacket. Every pair must score at least 0.45 on colour, dress level and pattern.
+- A polo worn as a layer never goes over a top with a collar. A blazer or overshirt over a shirt is fine.
 - Coats are light (denim jacket, bomber) or heavy (overcoat, puffer). A light jacket straight over a top is a new outfit. A light jacket over a layer, and any heavy coat, is not: the app shows it on the outfit and never counts it.
 - A heavy coat is judged by need: winter outfits it suits that no owned heavy coat suits, divided by all winter outfits with a layer. Over half is buy, a quarter to half is maybe. It may be up to 2 dress levels dressier than the outfit's dressiest piece and at most 1 more casual.
 - The headline number is clearly different outfits. Total combinations go in small text.
