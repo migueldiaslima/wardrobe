@@ -1,5 +1,6 @@
 import type { Garment } from '../types'
 import { GeminiError, MODELS, imagePart, post } from '../gemini/client'
+import { DETAILS_RULES, cleanDetails } from './details'
 import { instructionForIssue, type PhotoIssue } from './quality'
 
 /** Normalized bounding box in 0..1 image coordinates. */
@@ -18,7 +19,7 @@ export interface TagOptions {
 
 export type Tags = Pick<
   Garment,
-  'name' | 'slot' | 'kind' | 'color' | 'pattern' | 'formality' | 'fit' | 'occasions' | 'seasons' | 'coat'
+  'name' | 'slot' | 'kind' | 'color' | 'pattern' | 'formality' | 'fit' | 'occasions' | 'seasons' | 'coat' | 'details'
 > & {
   price?: number
   cropBox?: CropBox
@@ -30,7 +31,7 @@ const en = (...v: string[]) => ({ type: 'STRING', enum: v })
 
 export const TAG_SCHEMA = {
   type: 'OBJECT',
-  required: ['name', 'slot', 'kind', 'color', 'pattern', 'formality', 'fit', 'occasions', 'seasons'],
+  required: ['name', 'slot', 'kind', 'color', 'pattern', 'formality', 'fit', 'occasions', 'seasons', 'details'],
   properties: {
     name: { type: 'STRING' },
     slot: en('top', 'mid', 'outer', 'bottom', 'shoes'),
@@ -45,6 +46,7 @@ export const TAG_SCHEMA = {
     price: { type: 'NUMBER' },
     box_2d: { type: 'ARRAY', items: { type: 'INTEGER' } },
     photo_issue: en('ok', 'blurry', 'cutoff', 'multiple', 'none'),
+    details: { type: 'STRING' },
   },
 }
 
@@ -87,7 +89,8 @@ photo_issue:
 - "ok": the target garment is reasonably sharp, complete, and clearly identifiable (including a shop listing or model shot where one single product is clearly the item being sold).
 - "blurry": too blurred or out of focus to see fabric colour, pattern, or shape clearly.
 - "cutoff": a substantial part of the target garment is cut off outside the image edge.
-- "multiple": several separate garments are shown together with no single clear product being sold (such as a pile of clothes, closet rack, or flat-lay of multiple pieces).`
+- "multiple": several separate garments are shown together with no single clear product being sold (such as a pile of clothes, closet rack, or flat-lay of multiple pieces).
+${DETAILS_RULES}`
 
 const SHOP_ADDENDUM = `
 This image is from a shop or product listing. Focus strictly on the product being sold, extract its current selling price if visible, and always return a tight box_2d around that product only.`
@@ -107,18 +110,31 @@ async function patiently<T>(job: () => Promise<T>, waits = [15, 30, 45]): Promis
   return job()
 }
 
-export async function tagGarment(photo: Blob, key: string, options?: TagOptions): Promise<Tags> {
-  const prompt = buildTagPrompt(options?.mode)
-  const data = await patiently(async () => post(`models/${MODELS.tag}:generateContent`, key, {
+/** One photo and one question to the free model, answered as JSON. */
+async function ask(photo: Blob, key: string, prompt: string, schema: object): Promise<any> {
+  const data = await post(`models/${MODELS.tag}:generateContent`, key, {
     contents: [{ parts: [{ text: prompt }, await imagePart(photo)] }],
     generationConfig: {
       responseMimeType: 'application/json',
-      responseSchema: TAG_SCHEMA,
+      responseSchema: schema,
     },
-  }))
+  })
   const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('')
   if (!text) throw new GeminiError('Google returned no description for this photo.')
-  return clean(JSON.parse(text))
+  try { return JSON.parse(text) } catch { throw new GeminiError('Google returned a description that could not be read.') }
+}
+
+export async function tagGarment(photo: Blob, key: string, options?: TagOptions): Promise<Tags> {
+  return clean(await patiently(() => ask(photo, key, buildTagPrompt(options?.mode), TAG_SCHEMA)))
+}
+
+export const DETAILS_SCHEMA = { type: 'OBJECT', required: ['details'], properties: { details: { type: 'STRING' } } }
+
+/** One call, no waiting: useDetails decides when to try again. `piece` says which one to describe when a photo shows several. */
+export async function askDetails(photo: Blob, key: string, piece?: Pick<Garment, 'name' | 'kind'>): Promise<string> {
+  const which = piece ? ` The owner saved it as ${JSON.stringify(`${piece.name} (${piece.kind})`)}. If the photo shows several pieces, describe that one.` : ''
+  const answer = await ask(photo, key, `Describe the single main garment or pair of shoes in this photo.${which} Return JSON matching the schema.\n\n${DETAILS_RULES}`, DETAILS_SCHEMA)
+  return cleanDetails(answer?.details) ?? ''
 }
 
 /** Tags a shop screenshot or model photo, focusing on the item being sold, its price, and crop box. */
@@ -223,6 +239,8 @@ export function clean(t: any): Tags {
     price: parsePrice(src.price),
   }
   if (out.slot === 'outer' && (src.coat === 'light' || src.coat === 'heavy')) out.coat = src.coat
+  const details = cleanDetails(src.details)
+  if (details !== undefined) out.details = details
   if (cropBox) out.cropBox = cropBox
   if (issue) {
     out.issue = issue

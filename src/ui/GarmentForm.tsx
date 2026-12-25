@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Garment, Occasion, Season } from '../types'
 import { OCCASIONS, SEASONS, isHeavy } from '../engine/engine'
+import { MAX_DETAILS, detailsToSave } from '../vision/details'
 import { Pic, SureButton, cap } from './parts'
+import './GarmentForm.css'
 
 const SLOTS: [Garment['slot'], string][] = [['top', 'Top'], ['mid', 'Layer'], ['outer', 'Coat'], ['bottom', 'Bottom'], ['shoes', 'Shoes']]
 const LEVELS: [number, string][] = [[1, 'Gym'], [2, 'Relaxed'], [2.5, 'Relaxed plus'], [3, 'Smart casual'], [3.5, 'Smart casual plus'], [4, 'Smart'], [5, 'Formal']]
@@ -10,6 +12,9 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
   value: Garment; note?: string; title?: string; saveLabel?: string; closeLabel?: string; onSave: (g: Garment) => void; onDelete?: () => void; onClose: () => void
 }) {
   const [g, setG] = useState(value)
+  const [start] = useState(value)
+  // Kept apart from the rest: no other field can wipe it, and details read while the form is open show up
+  const [typed, setTyped] = useState<string>()
   const ref = useRef<HTMLDialogElement>(null)
   // Focus the save button, so the phone keyboard does not open on the first field
   const primary = useRef<HTMLButtonElement>(null)
@@ -19,8 +24,8 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
   const ok = g.name.trim() && g.occasions.length && g.seasons.length
   return (
     // A tap beside the form closes it, unless something was changed
-    <dialog ref={ref} onClick={e => { if (e.target === ref.current && g === value) ref.current.close() }} onClose={onClose} aria-label={title ?? (g.name || 'New piece')}>
-      <form onSubmit={e => { e.preventDefault(); if (ok) onSave({ ...g, name: g.name.trim(), kind: g.kind.trim().toLowerCase() || 'garment' }) }}>
+    <dialog ref={ref} onClick={e => { if (e.target === ref.current && g === start && typed === undefined) ref.current.close() }} onClose={onClose} aria-label={title ?? (g.name || 'New piece')}>
+      <form onSubmit={e => { e.preventDefault(); if (ok) onSave({ ...g, name: g.name.trim(), kind: g.kind.trim().toLowerCase() || 'garment', details: detailsToSave(typed, value.details) }) }}>
         {title && <h2>{title}</h2>}
         <div className="form-top"><div className="hang"><Pic g={g} /></div>
           <div className="grow">
@@ -44,6 +49,10 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
           {g.slot === 'outer' && <label>Coat type<select id="g-coat" value={isHeavy(g) ? 'heavy' : 'light'} onChange={e => up({ coat: e.target.value as Garment['coat'] })}>
             <option value="light">Light jacket</option><option value="heavy">Heavy coat</option></select></label>}
         </div>
+        {(value.imageId || value.details !== undefined) && <div className="g-details">
+          <label>Details for try-on<textarea id="g-details" aria-describedby="g-details-help" rows={3} maxLength={MAX_DETAILS}
+            value={typed ?? value.details ?? ''} onChange={e => setTyped(e.target.value)} /></label>
+          <small id="g-details-help">Cut, length, buttons, stripes, logos. In plain words.</small></div>}
         <fieldset><legend>Wear it for</legend><div className="chips">{OCCASIONS.map((o: Occasion) =>
           <button type="button" key={o} aria-pressed={g.occasions.includes(o)} onClick={() => up({ occasions: flip(g.occasions, o) })}>{cap(o)}</button>)}</div></fieldset>
         <fieldset><legend>Weather</legend><div className="chips">{SEASONS.map((s: Season) =>
