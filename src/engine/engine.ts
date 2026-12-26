@@ -397,7 +397,7 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
   const reasons: string[] = []
   if (!newOutfits.length) reasons.push('It completes no outfit with what you own.')
   else {
-    reasons.push(`Adds ${differentText(different)} and ${gain.toFixed(1)} points.`)
+    reasons.push(`Adds ${differentText(different)}${gain >= 0.05 ? ` and ${gain.toFixed(1)} points` : ''}.`)
     reasons.push(gain < 0.5
       ? 'Those outfits look almost the same as ones you already have.'
       : `Helps most with ${biggestLift(before.contexts, after.contexts, weights)}.`)

@@ -42,6 +42,14 @@ function put(e: HTMLElement | SVGElement, key: 'transform' | 'opacity' | 'zIndex
   if (w[key] !== v) { w[key] = v; e.style[key] = v }
 }
 
+export interface Ring { rx: number; ry: number; x: number; y: number }
+/** The glass ring on the floor, the half behind him and the half in front. `fh` is how tall the picture of him is. */
+export function ringPaths({ rx, ry, x, y }: Ring, fh: number): [string, string] {
+  const arc = (s: number) => `M${x - rx} ${y}A${rx} ${ry} 0 0 ${s} ${x + rx} ${y}`
+  const tube = (d: string, o: number) => `<path d="${d}" stroke="rgb(255 255 255/${0.34 * o})" stroke-width="${fh * 0.022}" stroke-linecap="round"/><path d="${d}" stroke="rgb(255 255 255/${0.95 * o})" stroke-width="1.6"/><path d="${d}" transform="translate(0 ${fh * 0.011})" stroke="rgb(60 36 14/${0.22 * o})"/>`
+  return [tube(arc(1), 0.75), tube(arc(0), 1)]
+}
+
 interface Actor { fig: Figure; box: HTMLElement; img: HTMLImageElement; spin?: Spin }
 
 export class Stage {
@@ -59,6 +67,8 @@ export class Stage {
   private fingers = new Map<number, [number, number]>(); private pinch = 0
   private tapped = 0; private late = 0; private wheeled = -999
   private tint: Rgb = SAND
+  /** Another screen is in front, and gives the room its colour */
+  private lent?: Rgb
   private ring = { rx: 0, ry: 0, x: 0, y: 0 }
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   private readonly masts = [el('div', 'mast'), el('div', 'mast', 'Week')]
@@ -136,6 +146,7 @@ export class Stage {
   zoom(week: boolean) { this.zoomTo = week ? 1 : 0; this.openTo = 0; this.showPins(); this.tell.zoom(week); this.kick() }
   get inWeek() { return this.zoomTo === 1 }
   pieces(open: boolean) { this.openTo = open ? 1 : 0; this.showPins(); this.tell.pieces(open); this.kick() }
+  lend(colour?: Rgb) { this.lent = colour; this.kick() }
   /** The line-up moves by whole looks. */
   step(by: number) { if (this.n > 1) this.go(Math.round(this.to) + by) }
   first() { const d = this.wrap(-this.to + this.n / 2) - this.n / 2; this.go(Math.round(this.to + d)) }
@@ -186,11 +197,10 @@ export class Stage {
     this.room.style.setProperty('--floor', `${H - F + fh * 0.12}px`)
     this.room.style.setProperty('--cap', wide ? 'auto' : `${F + fh * 0.055 + (big ? 52 : 34)}px`); this.room.style.setProperty('--capb', wide ? '24px' : 'auto')
     this.room.style.setProperty('--capw', wide ? `${(W - 620) / 2 - 20}px` : 'none'); this.room.style.setProperty('--hint', `${F + fh * 0.05 + (wide ? 2 : big ? 20 : 7)}px`)
-    const { rx, ry, x, y } = this.ring = { rx: fh * 0.27, ry: fh * 0.054, x: W / 2, y: F - fh * 0.012 }
-    const arc = (s: number) => `M${x - rx} ${y}A${rx} ${ry} 0 0 ${s} ${x + rx} ${y}`
-    const tube = (d: string, o: number) => `<path d="${d}" stroke="rgb(255 255 255/${0.34 * o})" stroke-width="${fh * 0.022}" stroke-linecap="round"/><path d="${d}" stroke="rgb(255 255 255/${0.95 * o})" stroke-width="1.6"/><path d="${d}" transform="translate(0 ${fh * 0.011})" stroke="rgb(60 36 14/${0.22 * o})"/>`
-    this.back.innerHTML = tube(arc(1), 0.75)
-    this.front.innerHTML = tube(arc(0), 1) + `<circle cx="0" cy="0" r="${Math.max(9, fh * 0.019)}" fill="#fff" stroke="rgb(60 36 14/.25)"/>`
+    this.ring = { rx: fh * 0.27, ry: fh * 0.054, x: W / 2, y: F - fh * 0.012 }
+    const [back, front] = ringPaths(this.ring, fh)
+    this.back.innerHTML = back
+    this.front.innerHTML = front + `<circle cx="0" cy="0" r="${Math.max(9, fh * 0.019)}" fill="#fff" stroke="rgb(60 36 14/.25)"/>`
     this.showPins()
   }
 
@@ -267,7 +277,7 @@ export class Stage {
 
   private colour(dt: number): boolean {
     const { list, colours } = this.scene, i = Math.floor(this.pos)
-    const goal = list.length ? mix(list[this.wrap(i)].accent, list[this.wrap(i + 1)].accent, this.pos - i) : SAND
+    const goal = this.lent ?? (list.length ? mix(list[this.wrap(i)].accent, list[this.wrap(i + 1)].accent, this.pos - i) : SAND)
     this.tint = mix(this.tint, goal, this.calm ? 1 : 1 - Math.exp(-dt * (this.drag ? 30 : 12)))
     const near = this.tint.every((v, j) => Math.abs(v - goal[j]) < 0.6)
     if (near) this.tint = goal

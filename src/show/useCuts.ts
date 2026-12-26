@@ -1,85 +1,78 @@
 import { useEffect, useRef, useState } from 'react'
-import { HANDS, cutOf, makeCut, madeWith, makeTurnCut, turnOf } from '../cutout'
+import { HANDS, cutOf, madeWith, makeCut, makeTurnCut, onCut, turnOf } from '../cutout'
 import { loadLook } from '../tryon/looks'
 
+export interface Want { key: string; kind: 'person' | 'piece' | 'shoes' }
 export interface Cuts {
-  /** Look to the address of its cutout */
+  /** Photo to the address of its cutout */
   urls: Map<string, string>
   turns: Map<string, Blob>
   done: number
   total: number
   /** What is being made right now */
-  making: '' | 'look' | 'turn'
+  making: '' | 'photo' | 'turn'
   /** 0 to 1, for a turn */
   part: number
-  /** Milliseconds per look and for the last turn, measured on this device */
-  pace?: number
-  turnTime?: number
-  /** Graphics chip or processor, and why */
-  how?: string
   problem: string
 }
-
-/** Remembered, so he can look it up later. */
-const TIMES = 'wardrobe-cut-times'
-const times = (): Pick<Cuts, 'pace' | 'turnTime' | 'how'> => { try { return JSON.parse(localStorage.getItem(TIMES) ?? '{}') } catch { return {} } }
-const keepTime = (t: Pick<Cuts, 'pace' | 'turnTime' | 'how'>) => { try { localStorage.setItem(TIMES, JSON.stringify({ ...times(), ...t })) } catch { /* storage blocked */ } return t }
 
 // One list at a time for the whole app. A new list replaces what is still waiting, the ones being made are finished first.
 let turnToMake: Promise<unknown> = Promise.resolve()
 
 /**
- * Makes the cutouts of these looks, in this order, and hands them out as they come. `show` are the ones on screen:
- * only those are held in memory, and only `spin` gets its turn.
+ * Makes the cutouts, those on screen first, and hands them out as they come. Only those on screen are held in memory, and
+ * only `spin` gets its turn. Another device may be about to send some, so `make` says what this one may make itself.
  */
-export function useCuts(order: string[], show: string[], spin?: string): Cuts {
-  const [state, set] = useState<Cuts>(() => ({ urls: new Map(), turns: new Map(), done: 0, total: 0, making: '', part: 0, problem: '', ...times() }))
-  const held = useRef(new Map<string, string>())
+export function useCuts(show: Want[], later: Want[], make: 'all' | 'shown' | 'none', spin?: string): Cuts {
+  const [state, set] = useState<Cuts>({ urls: new Map(), turns: new Map(), done: 0, total: 0, making: '', part: 0, problem: '' })
+  const held = useRef(new Map<string, string>()), wanted = useRef(new Set<string>())
   const patch = (p: Partial<Cuts>) => set(s => ({ ...s, ...p }))
-  const wish = order.join('|'), seen = show.join('|')
+  const hold = (k: string, b: Blob) => {
+    if (!wanted.current.has(k) || held.current.has(k)) return
+    held.current.set(k, URL.createObjectURL(b))
+    set(s => ({ ...s, urls: new Map(held.current) }))
+  }
+  const seen = show.map(w => w.key).join('|'), wish = later.map(w => w.key).join('|')
 
   useEffect(() => {
     let live = true
-    const shown = new Set(show)
-    for (const [k, u] of held.current) if (!shown.has(k)) { URL.revokeObjectURL(u); held.current.delete(k) }
-    const hold = (k: string, b: Blob) => {
-      if (!live || !shown.has(k) || held.current.has(k)) return
-      held.current.set(k, URL.createObjectURL(b))
-      set(s => ({ ...s, urls: new Map(held.current) }))
-    }
-    const all = [...new Set([...show, ...order])]
-    patch({ urls: new Map(held.current), total: all.length, problem: '' })
+    wanted.current = new Set(show.map(w => w.key))
+    let gone = false
+    for (const [k, u] of held.current) if (!wanted.current.has(k)) { URL.revokeObjectURL(u); held.current.delete(k); gone = true }
+    const all = [...new Map([...show, ...(make === 'all' ? later : [])].map(w => [w.key, w])).values()]
+    patch({ ...(gone ? { urls: new Map(held.current) } : {}), problem: '' })
     const run = async () => {
       let done = 0
       // What is there already comes first, so the screen fills at once
-      const missing: string[] = []
-      for (const k of all) {
+      const missing: Want[] = []
+      for (const w of all) {
         if (!live) return
-        const c = await cutOf(k)
-        if (c) { done++; hold(k, c.blob) } else missing.push(k)
+        if (held.current.has(w.key)) { done++; continue }
+        const c = await cutOf(w.key)
+        if (c) { done++; if (live) hold(w.key, c.blob) } else missing.push(w)
       }
-      patch({ done })
+      if (!live) return
+      patch({ done, total: all.length })
+      if (!missing.length || make === 'none') return
+      patch({ making: 'photo' })
       const t = performance.now(), before = done
-      let first = 0
-      if (missing.length && live) patch({ making: 'look' })
       const worker = async () => {
-        for (let k; live && (k = missing.shift());) {
-          const c = await makeCut(k, 'person')
-          if (c) hold(k, c.blob)
-          done++
-          // The first round also loads the model
-          if (done - before === HANDS) first = performance.now()
-          if (live) patch({ done, ...(first && done - before > HANDS ? keepTime({ pace: (performance.now() - first) / (done - before - HANDS), how: madeWith }) : {}) })
+        for (let w; live && (w = missing.shift());) {
+          const c = await makeCut(w.key, w.kind)
+          if (c) hold(w.key, c.blob)
+          if (live) patch({ done: ++done })
         }
       }
       await Promise.all(Array.from({ length: HANDS }, worker))
-      if (done > before) console.info(`Cutouts: ${done - before} in ${Math.round((performance.now() - t) / 100) / 10} s, ${HANDS} at once, ${madeWith}`)
+      console.info(`Cutouts: ${done - before} in ${Math.round((performance.now() - t) / 100) / 10} s, ${HANDS} at once, ${madeWith}`)
     }
     turnToMake = turnToMake.then(run).catch(e => { if (live) patch({ problem: (e as Error).message }) }).then(() => { if (live) patch({ making: '' }) })
-    return () => { live = false }
-  }, [wish, seen])
+    // Made elsewhere meanwhile, or by another list
+    const off = onCut(k => { if (wanted.current.has(k) && !held.current.has(k)) void cutOf(k).then(c => { if (c) hold(k, c.blob) }) })
+    return () => { live = false; off() }
+  }, [seen, wish, make])
 
-  // The turn of the look in the middle, once the looks on screen are there
+  // The turn of the look in the middle, once the photos on screen are there
   useEffect(() => {
     if (!spin) return
     let live = true
@@ -89,14 +82,15 @@ export function useCuts(order: string[], show: string[], spin?: string): Cuts {
       if (!live || !look?.legs.length) return
       const have = await turnOf(look)
       if (have) return add(have.blob)
+      if (make === 'none') return
       patch({ making: 'turn', part: 0 })
-      const t = performance.now(), c = await makeTurnCut(look, part => { if (live) patch({ part }) })
+      const c = await makeTurnCut(look, part => { if (live) patch({ part }) })
       if (c) add(c.blob)
-      patch({ making: '', ...(c ? keepTime({ turnTime: performance.now() - t, how: madeWith }) : {}) })
+      patch({ making: '' })
     }
     turnToMake = turnToMake.then(run).catch(e => { if (live) patch({ problem: (e as Error).message, making: '' }) })
     return () => { live = false }
-  }, [spin])
+  }, [spin, make])
   useEffect(() => () => { held.current.forEach(u => URL.revokeObjectURL(u)); held.current.clear() }, [])
   return state
 }

@@ -215,7 +215,8 @@ async function tidy(all: RemoteFile[]): Promise<void> {
 export const cuts = { done: Promise.resolve() as Promise<unknown>, tell: (_left: number) => {} }
 function follow(entries: Entries, all: RemoteFile[]) {
   const prints = new Map(files(entries).map(([key, ref]) => [key, nameOf(ref)]))
-  cuts.done = cuts.done.then(() => shareCuts(prints, PARTS, all, n => cuts.tell(n))).catch(e => console.warn('Cutouts:', (e as Error).message))
+  cuts.tell(-1)
+  cuts.done = cuts.done.then(() => shareCuts(prints, PARTS, all, n => cuts.tell(n))).catch(e => console.warn('Cutouts:', (e as Error).message)).then(() => cuts.tell(0))
 }
 
 /** One full round: read Drive, merge, update this device, then Drive. */

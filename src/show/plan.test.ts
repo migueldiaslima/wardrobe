@@ -3,7 +3,7 @@ import type { Garment, Settings } from '../types'
 import { DEFAULT_WEIGHTS } from '../engine/demo'
 import { lookKey } from '../tryon/looks'
 import { accent } from './colour'
-import { lineUp, pinsOf, rest, week, whole } from './plan'
+import { lineUp, pinsOf, rest, shortest, week, whole } from './plan'
 import { seasonOn } from './weather'
 
 const g = (id: string, slot: Garment['slot'], color: string, more: Partial<Garment> = {}): Garment =>
@@ -39,6 +39,12 @@ describe('week', () => {
     expect(new Set(days.slice(0, 4).map(d => d.look?.key)).size).toBe(4)
     expect(days[0].look!.main.id).not.toBe(days[1].look!.main.id)
   })
+})
+
+it('names the kind of day that runs out first, by how often it comes', () => {
+  const c = (occasion: 'work' | 'evening', season: 'warm' | 'cold', coverage: number) => ({ occasion, season, coverage, count: 0, effective: 0 })
+  expect(shortest([c('work', 'warm', 0.4), c('evening', 'cold', 0.1), c('work', 'cold', 0.6)], { work: 5, casual: 0, evening: 1, sport: 0 })).toBe('Warm office days run out first')
+  expect(shortest([c('work', 'warm', 0.95)], { work: 5, casual: 0, evening: 0, sport: 0 })).toBe('Every kind of day is covered')
 })
 
 describe('forecast', () => {

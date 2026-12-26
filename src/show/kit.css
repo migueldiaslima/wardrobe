@@ -1,0 +1,74 @@
+/* Form parts and panels, for the settings, the forms and every part that still comes from src/ui */
+:root {
+  color-scheme: light;
+  --ink: #1e1814; --soft: rgb(30 24 20 / .74); --line: rgb(60 40 20 / .2); --clay: #8c2f12; --olive: #4a5f38; --on-clay: #fff; --fill: #1e1814;
+  --card: rgb(255 255 255 / .42); --bg: rgb(255 255 255 / .62);
+}
+* { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none }
+body { background: #d6bea0; color: var(--ink); font: 500 16px/1.4 Mona, system-ui, sans-serif }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: clamp(24px, min(6.6vw, 5vh), 44px); line-height: 1.06; font-weight: 600; font-stretch: 112%; letter-spacing: -.03em; overflow-wrap: anywhere }
+h2 { font-size: 21px; font-weight: 600; font-stretch: 112%; letter-spacing: -.02em; line-height: 1.15 }
+h3 { font-size: 16px; font-weight: 650; margin: 20px 0 8px }
+button, input, select, textarea { font: inherit; color: inherit }
+button { border: 0; background: none; padding: 0; border-radius: 99px; cursor: pointer } button:disabled { opacity: .45; cursor: default }
+a { color: inherit } :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+p, h2, h3, dd, figcaption, b, .chips button { overflow-wrap: anywhere }
+
+:is(.sheet, dialog) button { min-height: 46px; padding: 0 18px; background: rgb(255 255 255 / .6); font-weight: 600; font-size: 15px }
+:is(.sheet, dialog) .main { background: var(--ink); color: #fff }
+:is(.sheet, dialog) .danger { background: none; color: var(--clay) }
+:is(.sheet, dialog) .link { background: none; padding: 0; min-height: 44px; text-decoration: underline }
+.sheet > header { display: none }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } .grow { flex: 1 }
+.panel, .report { background: var(--card); box-shadow: inset 0 1px 0 rgb(255 255 255 / .8), inset 0 0 0 1px rgb(255 255 255 / .28); border-radius: 28px; padding: 20px 18px; margin: 0 0 14px; display: grid; gap: 12px }
+.panel > p { font-size: 15px; line-height: 1.4; color: var(--soft) }
+.note { background: var(--bg); padding: 12px 16px; border-radius: 18px; font-size: 15px; margin: 0 0 12px } .bad { color: var(--clay) !important }
+.fine, .empty { color: var(--soft); font-size: 14px }
+.scroller { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; margin-inline: -18px; padding: 0 18px 4px }
+.hang { display: grid; gap: 6px; align-content: start; flex: 0 0 104px; text-align: center; font-size: 14px; line-height: 1.25 }
+:is(.sheet, dialog) .hang { padding: 0; border-radius: 18px; background: none; font-weight: 500 }
+.hang > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-inline: 3px }
+.hang > svg { width: 100%; height: 118px; display: block } .hang > .photo { width: 100%; height: 130px; object-fit: cover; border-radius: 14px; display: block }
+.hang.small { flex-basis: 84px } .hang.small > svg { height: 84px } .hang.small > .photo { height: 96px }
+:is(.sheet, dialog) .hang[aria-pressed] { padding: 7px 5px } :is(.sheet, dialog) .hang[aria-pressed=true] { background: rgb(255 255 255 / .7); box-shadow: inset 0 0 0 2px var(--ink) }
+.bar-in, .sheet .bar { height: 12px; border-radius: 9px; background: rgb(255 255 255 / .5); box-shadow: inset 0 1px 3px rgb(60 36 14 / .22); overflow: hidden; position: static; max-width: none; display: block; margin: 0 }
+.sheet .bar i { display: block; height: 100%; border-radius: 9px; background: var(--ink); opacity: .86 }
+.sheet .verdict { display: flex; gap: 16px; align-items: center } .sheet .verdict h2 { font-size: 24px; margin-bottom: 4px } .report.buy h2 { color: var(--olive) } .report.skip h2 { color: var(--clay) }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 12px; margin: 0 } dt { font-size: 14px; color: var(--soft) } dd { margin: 0; font-size: 21px; font-weight: 600; font-stretch: 112%; letter-spacing: -.02em } dl > div { display: grid; align-content: space-between }
+.sheet .hand .head, .sheet .thumb { background: none } .sheet .hand .head { padding: 10px 0 }
+.compare { list-style: none; margin: 0; padding: 0 }
+
+/* Looks: the pictures of the try-on */
+.sheet .stage { position: relative; inset: auto; display: grid; place-items: center; height: min(66vh, 620px); background: var(--card); border-radius: 28px; overflow: hidden; margin-bottom: 14px; color: var(--soft) }
+.sheet .stage > img, .sheet .stage > video { width: 100%; height: 100%; object-fit: contain }
+.sheet .stage.tall { height: auto } .sheet button.stage { padding: 0; background: var(--card) } .sheet .stage.pieces-only { height: auto; padding: 14px }
+.board { width: 100%; max-width: 460px; height: min(58vh, 520px); display: grid; gap: 8px; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr) }
+.board figure { margin: 0; grid-column: 1; display: grid } .board [data-slot=bottom], .board [data-slot=shoes] { grid-column: 2 } .board[data-n="1"] figure { grid-column: 1 / -1 }
+.tile { width: 100%; height: 100%; display: grid; place-items: center; background: #f3f1ea; border-radius: 18px; overflow: hidden }
+.tile img, .tile svg { width: 100%; height: 100%; min-height: 0; object-fit: contain; display: block } .tile svg { padding: 6px }
+.busy { position: absolute; inset: auto 12px 12px; background: var(--ink); color: #fff; padding: 12px 16px; border-radius: 18px }
+.sheet .making { background: var(--bg); border-radius: 18px }
+.pieces { display: grid; grid-auto-flow: column; gap: 4px }
+
+/* Forms */
+label { display: grid; gap: 6px; font-size: 14px; color: var(--soft) }
+:is(.sheet, dialog) :is(input:not([type=range], [type=checkbox]), select, textarea) { min-height: 48px; width: 100%; padding: 0 16px; font-size: 16px; color: var(--ink); background: var(--bg); border: 0; box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px }
+:is(.sheet, dialog) input[type=color] { padding: 6px } :is(.sheet, dialog) textarea { padding: 12px 16px }
+.check { display: flex; align-items: center; gap: 12px; min-height: 46px; font-size: 16px; color: var(--ink) } .check input { width: 22px; height: 22px; flex: none; accent-color: var(--ink) }
+.slide { grid-template-columns: 74px minmax(0, 1fr) 20px; align-items: center; min-height: 44px; color: var(--ink); font-size: 16px } input[type=range] { accent-color: var(--ink); width: 100%; margin: 0 }
+dialog { width: min(100%, 580px); max-width: 100%; max-height: 92dvh; margin: auto auto 0; border: 0; border-radius: 32px 32px 0 0; padding: 24px 18px max(20px, env(safe-area-inset-bottom)); background: linear-gradient(#f4ece0, #ecdfcc); color: var(--ink); overscroll-behavior: contain }
+dialog::backdrop { background: rgb(40 26 12 / .42) } dialog[open] { animation: rise .32s cubic-bezier(.2, .9, .2, 1) } @keyframes rise { from { transform: translateY(40px); opacity: 0 } }
+@media (min-width: 760px) { dialog { margin: auto; border-radius: 32px } }
+dialog form { display: grid; gap: 18px } .form-top { display: flex; gap: 16px } .form-top .grow { display: grid; gap: 10px } .form-top .hang { flex: 0 0 116px }
+fieldset { border: 0; margin: 0; padding: 0 } legend { font-size: 14px; color: var(--soft); padding: 0 0 8px }
+.chips { display: flex; flex-wrap: wrap; gap: 6px } :is(.sheet, dialog) .chips [aria-pressed=true] { background: var(--ink); color: #fff } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+/* Stays under the thumb while the form scrolls */
+.actions { position: sticky; bottom: calc(-1 * max(20px, env(safe-area-inset-bottom))); margin: 0 -18px calc(-1 * max(20px, env(safe-area-inset-bottom))); padding: 12px 18px max(20px, env(safe-area-inset-bottom)); background: #ecdfcc; box-shadow: 0 -12px 16px -12px rgb(60 36 14 / .35) }
+.versions { list-style: none; margin: 0; padding: 0 } .versions li { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 6px 0 }
+.syncline { font-size: 14px }
+.split { display: flex; align-items: center; gap: 8px; min-height: 48px } .split > :first-child { flex: 1; font-size: 16px }
+.sheet .place { display: block; width: 100%; min-height: 50px; padding: 8px 16px; text-align: left; border-radius: 16px; line-height: 1.25; margin-top: 6px } .place small { display: block; font-size: 14px; font-weight: 500; color: var(--soft) }
+.sheet .end { text-align: center; padding: 10px 0 20px }

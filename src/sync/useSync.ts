@@ -13,6 +13,8 @@ export interface SyncState {
   busy: boolean
   /** This device has everything from Drive since the app was opened */
   synced: boolean
+  /** Cutouts still on their way after a sync. Below zero: it is looking */
+  sharing: number
   message: string
   problem: boolean
   conflicts: string[]
@@ -26,7 +28,7 @@ const OWN = 'input,select,textarea,label,a,[data-own]'
 const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 export function useSync(ready: boolean, adopted: (garments: Garment[] | undefined, settings: Settings) => void) {
-  const [state, set] = useState<SyncState>({ available: !!CLIENT_ID && persistent, on: false, busy: false, synced: false, message: '', problem: false, conflicts: [] })
+  const [state, set] = useState<SyncState>({ available: !!CLIENT_ID && persistent, on: false, busy: false, synced: false, sharing: 0, message: '', problem: false, conflicts: [] })
   const live = useRef({ on: false, busy: false, signing: false, changed: false, asking: false, pauseUntil: 0, last: 0, timer: 0 })
   const take = useRef(adopted)
   take.current = adopted
@@ -92,7 +94,7 @@ export function useSync(ready: boolean, adopted: (garments: Garment[] | undefine
       patch({ on: !!on, message: on ? 'Syncs on your first tap' : '' })
       if (on) prepare().catch(() => undefined)
     })
-    cuts.tell = left => { if (!gone && !live.current.busy) patch({ message: left ? `Synced. ${left} cutouts to go` : `Synced at ${clock()}` }) }
+    cuts.tell = left => { if (!gone) patch({ sharing: left, ...(live.current.busy || left < 0 ? {} : { message: left ? `Synced. ${left} cutouts to go` : `Synced at ${clock()}` }) }) }
     // Google opens its window only from a tap, so the first tap anywhere starts the sync
     const onTap = (e: MouseEvent) => {
       const l = live.current

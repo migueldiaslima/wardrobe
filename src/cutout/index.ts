@@ -78,6 +78,9 @@ async function note(key: string, e?: Entry): Promise<void> {
 }
 
 const at = (key: string) => `cut:${key}`
+const told = new Set<(key: string) => void>()
+/** Tells when a cutout is ready to use, whoever made it. */
+export const onCut = (f: (key: string) => void) => { told.add(f); return () => { told.delete(f) } }
 // A new photo or clip under the same key: its cutout no longer counts
 onStoreChange(k => {
   if (!/^(look|img):/.test(k)) return
@@ -101,6 +104,7 @@ export const savedCut = saved
 export async function adoptCut(key: string, src: number, { blob, w, h }: Cut): Promise<void> {
   await store.saveBlob(blob, at(key))
   await note(key, { v: VERSION, src, w, h })
+  told.forEach(f => f(key))
 }
 
 /** The saved cutout of a photo, if there is one. */
@@ -117,6 +121,7 @@ async function keep(key: string, src: number, job: () => Promise<Cut>): Promise<
     const made = await job()
     await store.saveBlob(made.blob, at(key))
     await note(key, { v: VERSION, src, w: made.w, h: made.h })
+    told.forEach(f => f(key))
     return made
   } catch (e) {
     // A photo it cannot read is not tried again at every start. A worker that stopped is
@@ -162,5 +167,3 @@ export async function sweep(alive: Set<string>): Promise<void> {
   for (const key of Object.keys(await read())) if (!alive.has(key.replace(/:spin$/, ''))) { await store.removeBlob(at(key)); await note(key) }
 }
 
-/** Tells when the cutout of a photo was saved. */
-export const onCut = (f: (key: string) => void) => onStoreChange(k => { if (k.startsWith('cut:') && k !== INDEX) f(k.slice(4)) })

@@ -14,8 +14,9 @@ Static web app, no server. React, TypeScript, Vite. Data and photos stay in the 
 | `src/engine/` | Outfits, coverage score, purchase verdict, suggestions | A Engine |
 | `src/tryon/`, `src/gemini/`, `src/ui/TryOn.tsx`, `src/ui/look/`, `src/ui/Prepare.tsx`, `src/ui/PeoplePhotos.tsx` | Looks: texts, photos, clips, spending limit, preparation list | Looks |
 | `src/turn/` | Clips to frames, the model that turns under the finger | Viewer |
-| `src/ui/` (rest), `src/store/`, `public/` | Screens, storage, backup | C App |
-| `src/show/` | The new design (`?new` until it replaces `src/ui/`), forecast, line-up | Orchestrator only |
+| `src/ui/` (rest) | Forms and panels both designs share. `App.tsx`, `Outfits.tsx`, `style.css` are the old design, at `?old` until Miguel no longer needs it | C App |
+| `src/store/`, `public/` | Storage, backup, service worker | C App |
+| `src/show/` | The app: all screens of the new design, its data (`useWardrobe.ts`), forecast, line-up | Orchestrator only |
 | `src/cutout/`, `public/models/` | Cutouts of him, his turns and his clothes, made on the device | Orchestrator only |
 | `src/sync/`, `src/ui/SyncPanel.tsx` | Sync through the user's own Google Drive | Orchestrator only |
 | `src/vision/`, `tools/` | Photo to garment data and details, crops, cutouts | Details |
@@ -54,6 +55,8 @@ Never ask Miguel questions and never wait for his answer. He talks only to the o
 
 ## The new design
 - Plan, choices and steps: `briefs/showroom-plan.md`. No picture of him in the repo, also not in a prototype or a test.
+- `useWardrobe.ts` holds all data and actions, the screens only show them. `kit.css` styles the shared forms and panels, `show.css` the rest.
+- Every screen is a step in the browser history, so the back button of the phone works.
 - Cutouts live under `cut:` on the device. After a sync, devices share finished ones as files named after the fingerprint of the photo (`src/sync/cuts.ts`). They are not part of the synced state and never in a backup.
 - The forecast sends the coordinates of the city he typed to Open-Meteo and nothing else. Never ask for his location.
 - `src/show/stage.ts` moves everything without React. It rests when nothing moves: no endless animation. Styles are only written when they change, and nothing on the way of the figures blurs what is behind it. Both cost the phone its 120 frames per second.

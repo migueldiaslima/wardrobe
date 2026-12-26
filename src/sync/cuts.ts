@@ -42,6 +42,5 @@ export async function shareCuts(prints: Map<string, string>, parts: string[], al
   let left = jobs.length
   if (!left) return
   tell(left)
-  try { await Promise.all(Array.from({ length: 4 }, async () => { for (let j; (j = jobs.shift());) { await j(); tell(--left) } })) }
-  finally { tell(0) }
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let j; (j = jobs.shift());) { await j(); tell(--left) } }))
 }

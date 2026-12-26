@@ -17,7 +17,13 @@ import { PeoplePhotos } from './PeoplePhotos'
 import { Prepare } from './Prepare'
 import { SyncLine, SyncPanel } from './SyncPanel'
 import { TryOn } from './TryOn'
+import base from './style.css?inline'
+import lookStyle from './look/look.css?inline'
+import formStyle from './GarmentForm.css?inline'
 import { Bar, OutfitCard, Pic, SureButton, cap } from './parts'
+
+// This design has its own styles. The new one, which holds the shared parts, is switched off meanwhile, see main.tsx
+document.head.append(Object.assign(document.createElement('style'), { textContent: base + lookStyle + formStyle }))
 
 const PREVIEW = import.meta.env.VITE_PREVIEW === '1'
 const NONE: Garment[] = []
@@ -318,9 +324,7 @@ function SettingsView({ sync, settings, save, garments, restored, clearAll }: {
   }
   return <>
     <header><h1>Settings</h1></header>
-    <section className="panel"><h2>New design, preview</h2>
-      <p>The Today screen of the new design, with your own looks. It changes nothing in this app.</p>
-      <div className="row"><a className="link" data-own href="./?new">Open the preview</a></div></section>
+    <section className="panel"><h2>New design</h2><div className="row"><a className="link" data-own href="./">Open the new design</a></div></section>
     {!PREVIEW && <>
     <SyncPanel sync={sync} />
     <section className="panel"><h2>Backup</h2><p>One file with every piece and photo. Clearing browser data deletes the wardrobe, so keep a copy.</p>

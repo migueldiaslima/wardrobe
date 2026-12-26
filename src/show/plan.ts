@@ -1,4 +1,4 @@
-import type { Garment, Occasion, Outfit, Season, Settings, Weights } from '../types'
+import type { ContextScore, Garment, Occasion, Outfit, Season, Settings, Weights } from '../types'
 import { coatsOver, outfitsFor } from '../engine/engine'
 import { lookKey } from '../tryon/looks'
 import { legKey, legsOf } from '../tryon/parts'
@@ -32,7 +32,7 @@ export function lineUp(owned: Garment[], settings: Settings, has: Set<string>, o
 }
 const TURNING = 3
 const canTurn = (key: string, has: Set<string>) => ([2, 4] as const).some(n => legsOf(n).every(([a, b]) => has.has(legKey(key, a, b))))
-const shown = (o: Outfit, me: string, owned: Garment[]): Shown =>
+export const shown = (o: Outfit, me: string, owned: Garment[]): Shown =>
   ({ key: lookKey(me, o.items.map(g => g.id)), items: o.items, main: mainOf(o.items), coat: coatsOver(owned, o).find(c => c.coat === 'heavy' || /parka|overcoat|puffer|heavy/.test(c.kind)) })
 
 export interface Day { date: Date; occasion: Occasion; season: Season; look?: Shown }
@@ -75,3 +75,12 @@ export function pinsOf(items: Garment[]): Pin[] {
     ...items.filter(g => g.slot === 'shoes').map((g): Pin => ({ name: g.name, y: 0.965, side: 1, x: 0.05 })),
   ]
 }
+
+const DAYS: Record<Occasion, string> = { work: 'office days', casual: 'free days', evening: 'evenings', sport: 'sport days' }
+
+/** The kind of day with the fewest outfits, counted by how often he has it. */
+export function shortest(contexts: ContextScore[], weights: Record<Occasion, number>): string {
+  const worst = contexts.filter(c => c.coverage < 0.9).sort((a, b) => (1 - b.coverage) * weights[b.occasion] - (1 - a.coverage) * weights[a.occasion])[0]
+  return worst ? `${worst.season === 'warm' ? 'Warm' : 'Cold'} ${DAYS[worst.occasion]} run out first` : 'Every kind of day is covered'
+}
+
