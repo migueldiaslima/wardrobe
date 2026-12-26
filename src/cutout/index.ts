@@ -4,10 +4,11 @@ import { join } from '../turn/seam'
 import { packFrames, readPack } from '../turn/pack'
 import type { Answer, Done, Job } from './worker'
 
-// Cutouts of him and of his clothes, made on this device and kept next to the photos. They are never synced or backed up:
-// another device makes its own from the same photos.
+// Cutouts of him and of his clothes, made on this device and kept next to the photos. Devices share finished ones through
+// Drive, see sync/cuts.ts. They are never in a backup: they can be made again.
 
 const INDEX = 'cut:index', VERSION = 1
+export const CUT_VERSION = VERSION
 /** What a cutout was made from. Another size means another photo. */
 interface Entry { v: number; src: number; w: number; h: number; bad?: string }
 type Index = Record<string, Entry>
@@ -24,8 +25,8 @@ interface Hand { w: Worker; id: number; order?: Order }
  * three share the work.
  */
 export const HANDS = Math.max(1, Math.min('gpu' in navigator || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8 ? 2 : 3, Math.floor((navigator.hardwareConcurrency || 2) / 2)))
-/** Whether the graphics chip does the work. Known after the first cutout */
-export let onChip: boolean | undefined
+/** Graphics chip or processor, in words. Known after the first cutout */
+export let madeWith: string | undefined
 const REST = 30_000
 const hands: Hand[] = [], orders: Order[] = []
 let last = 0, rest: ReturnType<typeof setTimeout> | undefined
@@ -37,7 +38,7 @@ function hire(): Hand {
     if (!o || a.id !== hand.id) return
     if ('progress' in a) return o.tell?.()
     hand.order = undefined
-    if ('done' in a) { if (a.fast !== undefined) onChip = a.fast; o.ok(a.done) } else o.no(new Error(a.error))
+    if ('done' in a) { if (a.with) madeWith = a.with; o.ok(a.done) } else o.no(new Error(a.error))
     next()
   }
   // It did not load, or ran out of memory. Its job fails, the next one gets a new worker
@@ -77,6 +78,12 @@ async function note(key: string, e?: Entry): Promise<void> {
 }
 
 const at = (key: string) => `cut:${key}`
+// A new photo or clip under the same key: its cutout no longer counts
+onStoreChange(k => {
+  if (!/^(look|img):/.test(k)) return
+  const turn = k.replace(/:leg-[a-z]+-[a-z]+$/, ':spin')
+  void read().then(async all => { for (const x of new Set([k, turn])) if (all[x]) await note(x) })
+})
 /** Sizes of the two clips tell whether a turn is still the same one. */
 const sizeOf = (look: SavedLook) => look.legs.reduce((n, l) => n + l.frames.size, 0)
 
@@ -86,6 +93,14 @@ async function saved(key: string, src: number): Promise<Cut | undefined> {
   if (!e || e.bad) return
   const blob = await store.blob(at(key))
   return blob && { blob, w: e.w, h: e.h }
+}
+
+/** The cutout under this key, if it was made from something of this size. */
+export const savedCut = saved
+/** Takes over a cutout another device made. */
+export async function adoptCut(key: string, src: number, { blob, w, h }: Cut): Promise<void> {
+  await store.saveBlob(blob, at(key))
+  await note(key, { v: VERSION, src, w, h })
 }
 
 /** The saved cutout of a photo, if there is one. */

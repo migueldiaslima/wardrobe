@@ -16,6 +16,7 @@ export class Spin {
   private at = 0
   private drawn = -1
   private dead = false
+  private asked = false
 
   constructor(readonly canvas: HTMLCanvasElement, blob: Blob, private changed: () => void) { void this.open(blob) }
 
@@ -28,7 +29,6 @@ export class Spin {
       this.canvas.width = p.width
       this.canvas.height = p.height
       this.total = p.frames.length
-      this.go(0, true)
       this.changed()
     } catch (e) { console.warn('Turn:', e) }
   }
@@ -36,9 +36,13 @@ export class Spin {
   /** Enough decoded to start turning */
   get awake() { return this.total > 0 && this.ready.size + this.broken.size >= Math.min(this.room, 6) }
 
+  /** Starts decoding, around where he stands. */
+  wake() { if (this.total && !this.asked) { this.asked = true; this.fill(true) } }
+
   /** Moves to a frame. True when the canvas shows a picture for it. */
   go(frame: number, forward: boolean): boolean {
     if (!this.total) return false
+    this.asked = true
     this.at = ((Math.round(frame) % this.total) + this.total) % this.total
     this.fill(forward)
     return this.draw()

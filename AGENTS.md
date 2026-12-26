@@ -54,9 +54,9 @@ Never ask Miguel questions and never wait for his answer. He talks only to the o
 
 ## The new design
 - Plan, choices and steps: `briefs/showroom-plan.md`. No picture of him in the repo, also not in a prototype or a test.
-- Cutouts live under `cut:` on the device. They are never synced or backed up, every device makes its own.
+- Cutouts live under `cut:` on the device. After a sync, devices share finished ones as files named after the fingerprint of the photo (`src/sync/cuts.ts`). They are not part of the synced state and never in a backup.
 - The forecast sends the coordinates of the city he typed to Open-Meteo and nothing else. Never ask for his location.
-- `src/show/stage.ts` moves everything without React. It rests when nothing moves: no endless animation.
+- `src/show/stage.ts` moves everything without React. It rests when nothing moves: no endless animation. Styles are only written when they change, and nothing on the way of the figures blurs what is behind it. Both cost the phone its 120 frames per second.
 
 ## Looks
 - A look is a front photo plus parts with fixed suffixes, see `src/tryon/parts.ts`. A new part needs a new suffix there, or sync and delete will miss it.

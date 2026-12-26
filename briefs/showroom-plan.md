@@ -25,6 +25,8 @@ Status: approved by Miguel on 25 Dec 2026. The prototype holds photos of him, so
 - The model looks five times at a photo and four times at a frame of a turn. All three views of the feet are needed: without the wide one up to 5% of him is missing in some frames, without the narrow ones light shoes go.
 - The model runs on the graphics chip (WebGPU). On his PC one look takes 26 ms instead of 1.3 s, with the same result. Every device first has to recognise a test oval, else the processor does it.
 - The runtime is 29 MB, 7 MB over the network, once. The service worker keeps it for use without a connection.
+- His first test, 26 Dec 2026: Pixel 8 8.5 s a photo and 475 s for a turn, tablet 4.9 s and 338 s. That is the speed of the processor, so the graphics chip was not used there. The preview now says why, under Settings, This device.
+- Tried and dropped: the model in 8 bit. 1.75 times faster on the processor, but 7% of the mask wrong on average.
 
 ## Stays as it is
 Engine, sync, spending limit, storage of pieces and looks. No server, no new cost.

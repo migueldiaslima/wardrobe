@@ -45,6 +45,52 @@ const tick = () => new Promise(r => setTimeout(r, 3))
 beforeEach(() => { drive = []; calls = []; vi.stubGlobal('fetch', google) })
 afterEach(() => vi.unstubAllGlobals())
 
+describe('cutouts', () => {
+  const key = 'look:v2:img:me:a+b', legs = ['leg-front-back', 'leg-back-front'].map(s => `${key}:${s}`)
+  const cut = (s: string) => ({ blob: new Blob([s], { type: 'image/webp' }), w: 8, h: 16 })
+  async function made() {
+    const pc = await device(), cutout = await import('../cutout')
+    await pc.looks.keepStill(pic('front'), key, { a: 'Tee' })
+    for (const k of legs) await pc.store.saveBlob(pic(k.slice(-5)), k)
+    await cutout.adoptCut(key, 5, cut('him')); await cutout.adoptCut(`${key}:spin`, 10, cut('turning'))
+    await pc.sync(); await pc.cuts.done
+    return pc
+  }
+  it('are made once and taken over by the other device, turns too', async () => {
+    await made()
+    expect(drive.filter(f => f.name.startsWith('cut1_')).map(f => f.name.slice(-5))).toEqual(['_8x16', '_8x16'])
+    const phone = await device(), theirs = await import('../cutout')
+    await phone.sync(); await phone.cuts.done
+    expect(await (await theirs.cutOf(key))!.blob.text()).toBe('him')
+    const turn = await theirs.turnOf((await phone.looks.loadLook(key))!)
+    expect([await turn!.blob.text(), turn!.w, turn!.h, turn!.blob.type]).toEqual(['turning', 8, 16, 'application/x-wardrobe-turn'])
+    const before = drive.length
+    await phone.sync(); await phone.cuts.done
+    expect(drive).toHaveLength(before)
+  })
+  it('of a photo that was replaced are not used any more', async () => {
+    const pc = await made(), { cutOf } = await import('../cutout'), cuts = () => drive.filter(f => f.name.startsWith('cut1_')).length
+    // The same number of bytes as before
+    await pc.looks.keepStill(pic('other'), key, { a: 'Tee' }); await tick()
+    expect(await cutOf(key)).toBeUndefined()
+    await pc.sync(); await pc.cuts.done
+    expect([await cutOf(key), cuts()]).toEqual([undefined, 2])
+  })
+  it('that cannot be sent do not stop the sync', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal('fetch', async (u: string, i: RequestInit) => (i?.body instanceof Blob && (await i.body.text()).includes('"cut1_') ? json({}, 500) : google(u, i)))
+    await made()
+    expect([drive.filter(f => f.name.startsWith('cut1_')).length, drive.some(f => f.name === 'state.json'), warn.mock.calls.length]).toEqual([0, true, 1])
+    warn.mockRestore()
+  })
+  it('stay in Drive as long as their photo is in use', async () => {
+    const { cutFile, stillUsed } = await import('./cuts'), a = 'a'.repeat(64), b = 'b'.repeat(64), f = (id: string, v = 1) => cutFile({ id: 'x', name: `cut${v}_${id}_8x16`, createdTime: '' })!
+    expect([f('a'.repeat(32)), f(`${'a'.repeat(32)}-${'b'.repeat(32)}`), f('a'.repeat(32), 0)].map(c => stillUsed(c, new Set([a])))).toEqual([true, false, false])
+    expect(stillUsed(f(`${'a'.repeat(32)}-${'b'.repeat(32)}`), new Set([a, b]))).toBe(true)
+    expect(cutFile({ id: 'x', name: a, createdTime: '' })).toBeUndefined()
+  })
+})
+
 describe('sync between two devices', () => {
   it('brings pieces, photos, photos of me, weights and looks to an empty device, but never the key', async () => {
     const phone = await device()

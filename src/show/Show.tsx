@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { City, Garment, Occasion, Season, Settings } from '../types'
 import { OCCASIONS } from '../engine/engine'
 import { store } from '../store/store'
-import { sweep } from '../cutout'
+import { cutOut, madeWith, sweep } from '../cutout'
 import { savedLooks } from '../tryon/looks'
 import { people } from '../tryon/people'
 import { occasionFor } from '../ui/today'
@@ -33,6 +33,22 @@ function CityField({ city, set }: { city?: City; set: (c?: City) => void }) {
     {found?.map(c => <button type="button" className="place" key={`${c.lat},${c.lon}`} onClick={() => set({ name: c.name, lat: c.lat, lon: c.lon })}>{c.name}<small>{c.where}</small></button>)}
     {msg && <p role="status">{msg}</p>}
   </form>
+}
+
+/** Cuts one photo out twice, the second time against the clock: the first also loads the model. */
+function SpeedTest({ look }: { look: string }) {
+  const [msg, setMsg] = useState('')
+  return <><button className="flat" disabled={msg === 'Testing'} onClick={async () => {
+    setMsg('Testing')
+    try {
+      const photo = await store.blob(look)
+      if (!photo) return setMsg('')
+      await cutOut('person', photo)
+      const t = performance.now()
+      await cutOut('person', photo)
+      setMsg(`${((performance.now() - t) / 1000).toFixed(1)} s for one photo. ${madeWith}.`)
+    } catch (e) { setMsg((e as Error).message) }
+  }}>{msg === 'Testing' ? 'Testing' : 'Test the speed'}</button>{msg && msg !== 'Testing' && <p role="status">{msg}</p>}</>
 }
 
 export function Show() {
@@ -88,18 +104,21 @@ export function Show() {
   }, [owned, settings, has, today, sky])
 
   const looks = useMemo(() => new Map([...days.flatMap(d => (d.look ? [d.look] : [])), ...list].map(s => [s.key, s])), [days, list])
-  const cuts = useCuts(every, [...looks.keys()], mid)
+  // A turn is only loaded once he stands still for a moment
+  const [stands, setStands] = useState<string>()
+  useEffect(() => { const t = setTimeout(() => setStands(mid), 450); return () => clearTimeout(t) }, [mid])
+  const cuts = useCuts(every, [...looks.keys()], stands)
 
   useEffect(() => {
     const s = stage.current = new Stage(box.current!, room.current!, {
       look: k => { setMid(k); setPieces(false) },
       pieces: setPieces, zoom: z => { setZoomed(z); setPanel('') }, moved: () => setKnows(true),
-      day: i => pick.current(i), still: () => setToast('No turn for this outfit yet'),
+      day: i => pick.current(i), still: () => setToast('No turn for this outfit yet'), pace: (fps, late) => { flow.current = { fps, late } },
       touch: () => { let was = false; setPanel(p => { was = !!p; return '' }); return was || !!panelNow.current },
     })
     return () => { s.destroy(); stage.current = null }
   }, [])
-  const panelNow = useRef('')
+  const flow = useRef<{ fps: number; late: number }>(undefined), panelNow = useRef('')
   panelNow.current = panel
   const pick = useRef((_: number) => {})
   pick.current = i => { setMine({ day: i, look: days[i]?.look, occasion: days[i]?.occasion, season: days[i]?.season }); stage.current?.zoom(false) }
@@ -162,7 +181,8 @@ export function Show() {
       <h2>Colours</h2><Segments label="Colours" of={[['sand', 'Sand'], ['outfit', 'From the outfit']]} value={colours} set={look => save({ look })} />
       <h2>City for the forecast</h2><CityField key={city?.name ?? ''} city={city} set={c => { setMine({ day: mine.day }); save({ city: c }) }} />
       <p>Sends only the city. Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a></p>
-      <h2>Cutouts</h2><p>{left > 0 && cuts.making ? `${cuts.done} of ${cuts.total} ready` : `All ${cuts.done} looks ready`}{cuts.pace ? `, ${(cuts.pace / 1000).toFixed(1)} s each` : ''}.{cuts.making === 'turn' ? ` ${status}.` : cuts.turnTime ? ` The last turn took ${Math.round(cuts.turnTime / 1000)} s.` : ''}{cuts.chip === undefined ? '' : cuts.chip ? ' Uses the graphics chip.' : ' Uses the processor only.'}{cuts.problem && ` ${cuts.problem}`}</p>
+      <h2>This device</h2><p>{left > 0 && cuts.making ? `${cuts.done} of ${cuts.total} looks cut out` : `All ${cuts.done} looks cut out`}{cuts.pace ? `, ${(cuts.pace / 1000).toFixed(1)} s each` : ''}.{cuts.making === 'turn' ? ` ${status}.` : cuts.turnTime ? ` The last turn took ${Math.round(cuts.turnTime / 1000)} s.` : ''}{cuts.how ? ` ${cuts.how}.` : ''}{flow.current ? ` Last movement: ${flow.current.fps} frames per second, ${Math.round(100 * flow.current.late)}% late.` : ''}{cuts.problem && ` ${cuts.problem}`}</p>
+      {mid && <SpeedTest look={mid} />}
       <a className="flat wide" href="./">Open the current app</a>
     </div>}
     <div className="bar">

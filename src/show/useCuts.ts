@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { HANDS, cutOf, makeCut, makeTurnCut, onChip, turnOf } from '../cutout'
+import { HANDS, cutOf, makeCut, madeWith, makeTurnCut, turnOf } from '../cutout'
 import { loadLook } from '../tryon/looks'
 
 export interface Cuts {
@@ -15,15 +15,15 @@ export interface Cuts {
   /** Milliseconds per look and for the last turn, measured on this device */
   pace?: number
   turnTime?: number
-  /** Made on the graphics chip */
-  chip?: boolean
+  /** Graphics chip or processor, and why */
+  how?: string
   problem: string
 }
 
 /** Remembered, so he can look it up later. */
 const TIMES = 'wardrobe-cut-times'
-const times = (): Pick<Cuts, 'pace' | 'turnTime' | 'chip'> => { try { return JSON.parse(localStorage.getItem(TIMES) ?? '{}') } catch { return {} } }
-const keepTime = (t: Pick<Cuts, 'pace' | 'turnTime' | 'chip'>) => { try { localStorage.setItem(TIMES, JSON.stringify({ ...times(), ...t })) } catch { /* storage blocked */ } return t }
+const times = (): Pick<Cuts, 'pace' | 'turnTime' | 'how'> => { try { return JSON.parse(localStorage.getItem(TIMES) ?? '{}') } catch { return {} } }
+const keepTime = (t: Pick<Cuts, 'pace' | 'turnTime' | 'how'>) => { try { localStorage.setItem(TIMES, JSON.stringify({ ...times(), ...t })) } catch { /* storage blocked */ } return t }
 
 // One list at a time for the whole app. A new list replaces what is still waiting, the ones being made are finished first.
 let turnToMake: Promise<unknown> = Promise.resolve()
@@ -69,11 +69,11 @@ export function useCuts(order: string[], show: string[], spin?: string): Cuts {
           done++
           // The first round also loads the model
           if (done - before === HANDS) first = performance.now()
-          if (live) patch({ done, ...(first && done - before > HANDS ? keepTime({ pace: (performance.now() - first) / (done - before - HANDS), chip: onChip }) : {}) })
+          if (live) patch({ done, ...(first && done - before > HANDS ? keepTime({ pace: (performance.now() - first) / (done - before - HANDS), how: madeWith }) : {}) })
         }
       }
       await Promise.all(Array.from({ length: HANDS }, worker))
-      if (done > before) console.info(`Cutouts: ${done - before} in ${Math.round((performance.now() - t) / 100) / 10} s, ${HANDS} at once, ${onChip ? 'graphics chip' : 'processor'}`)
+      if (done > before) console.info(`Cutouts: ${done - before} in ${Math.round((performance.now() - t) / 100) / 10} s, ${HANDS} at once, ${madeWith}`)
     }
     turnToMake = turnToMake.then(run).catch(e => { if (live) patch({ problem: (e as Error).message }) }).then(() => { if (live) patch({ making: '' }) })
     return () => { live = false }
@@ -92,7 +92,7 @@ export function useCuts(order: string[], show: string[], spin?: string): Cuts {
       patch({ making: 'turn', part: 0 })
       const t = performance.now(), c = await makeTurnCut(look, part => { if (live) patch({ part }) })
       if (c) add(c.blob)
-      patch({ making: '', ...(c ? keepTime({ turnTime: performance.now() - t, chip: onChip }) : {}) })
+      patch({ making: '', ...(c ? keepTime({ turnTime: performance.now() - t, how: madeWith }) : {}) })
     }
     turnToMake = turnToMake.then(run).catch(e => { if (live) patch({ problem: (e as Error).message, making: '' }) })
     return () => { live = false }

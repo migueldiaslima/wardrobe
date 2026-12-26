@@ -3,7 +3,7 @@ import type { Garment, Settings } from '../types'
 import { onStoreChange, persistent, store } from '../store/store'
 import { CLIENT_ID } from './config'
 import { SignInNeeded, account, dropPass, hasPass, prepare, prepared, revoke, signIn, type RemoteFile } from './drive'
-import { erase, goBack, pending, sync, versions, type Outcome, type Side } from './sync'
+import { cuts, erase, goBack, pending, sync, versions, type Outcome, type Side } from './sync'
 
 export interface SyncState {
   /** Set up for this project at all */
@@ -92,6 +92,7 @@ export function useSync(ready: boolean, adopted: (garments: Garment[] | undefine
       patch({ on: !!on, message: on ? 'Syncs on your first tap' : '' })
       if (on) prepare().catch(() => undefined)
     })
+    cuts.tell = left => { if (!gone && !live.current.busy) patch({ message: left ? `Synced. ${left} cutouts to go` : `Synced at ${clock()}` }) }
     // Google opens its window only from a tap, so the first tap anywhere starts the sync
     const onTap = (e: MouseEvent) => {
       const l = live.current

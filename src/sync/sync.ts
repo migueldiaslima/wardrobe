@@ -3,6 +3,7 @@ import { PEOPLE, WEIGHTS, isSample, onStoreChange, store, uid, type Stamps } fro
 import { changeIndex, readIndex, type LookIndex, type Names } from '../tryon/looks'
 import { PARTS } from '../tryon/parts'
 import { ledger, saveOtherLedgers, type Ledger } from '../tryon/spend'
+import { cutFile, shareCuts, stillUsed } from './cuts'
 import { download, list, remove, upload, type RemoteFile } from './drive'
 import { equal, merge, text, type Entries } from './merge'
 
@@ -205,8 +206,16 @@ async function tidy(all: RemoteFile[]): Promise<void> {
   if (!old.length) return
   const used = new Set<string>()
   for (const f of keep) files(await readState(f)).forEach(([, r]) => used.add(nameOf(r)))
-  const stale = all.filter(f => f.name !== STATE && !used.has(f.name) && Date.now() - Date.parse(f.createdTime) > 86_400_000)
+  const inUse = (f: RemoteFile) => { const c = cutFile(f); return c ? stillUsed(c, used) : used.has(f.name) }
+  const stale = all.filter(f => f.name !== STATE && !inUse(f) && Date.now() - Date.parse(f.createdTime) > 86_400_000)
   await each([...old, ...stale], f => remove(f.id))
+}
+
+/** Cutouts follow after a sync, one round at a time. A problem there never counts as a problem of the sync. */
+export const cuts = { done: Promise.resolve() as Promise<unknown>, tell: (_left: number) => {} }
+function follow(entries: Entries, all: RemoteFile[]) {
+  const prints = new Map(files(entries).map(([key, ref]) => [key, nameOf(ref)]))
+  cuts.done = cuts.done.then(() => shareCuts(prints, PARTS, all, n => cuts.tell(n))).catch(e => console.warn('Cutouts:', (e as Error).message))
 }
 
 /** One full round: read Drive, merge, update this device, then Drive. */
@@ -227,6 +236,7 @@ export async function sync(choice?: Side): Promise<Outcome> {
   const result = await apply(merged, there)
   if (!newest || !equal(merged, remote)) await push(merged, all)
   await store.saveNote('sync:base', merged)
+  follow(merged, all)
   return result
 }
 
@@ -260,6 +270,7 @@ export async function goBack(f: RemoteFile): Promise<Outcome> {
 
 /** Deletes the whole copy in Drive. This device keeps its wardrobe. */
 export async function erase(): Promise<void> {
+  await cuts.done
   await each(await list(), f => remove(f.id))
   await store.saveNote('sync:base', {})
 }

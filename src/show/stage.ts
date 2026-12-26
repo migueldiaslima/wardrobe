@@ -17,6 +17,8 @@ export interface Told {
   moved: () => void
   /** A tap on somebody who has no turn */
   still: () => void
+  /** Frames per second of the last movement, and the share that came late */
+  pace: (fps: number, late: number) => void
   /** A tap or a swipe, before anything else happens. True = it only closed something */
   touch: () => boolean
 }
@@ -32,6 +34,14 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
   if (text) e.textContent = text
   return e
 }
+/** Writes a style only when it changed: the same value again still costs a repaint. */
+const wrote = new WeakMap<Element, Record<string, string>>()
+function put(e: HTMLElement | SVGElement, key: 'transform' | 'opacity' | 'zIndex' | 'visibility' | 'color' | 'backgroundColor', v: string) {
+  let w = wrote.get(e)
+  if (!w) wrote.set(e, w = {})
+  if (w[key] !== v) { w[key] = v; e.style[key] = v }
+}
+
 interface Actor { fig: Figure; box: HTMLElement; img: HTMLImageElement; spin?: Spin }
 
 export class Stage {
@@ -100,7 +110,8 @@ export class Stage {
         this.row.append(box)
         this.actors.set(k, a = { fig, box, img })
       }
-      if (a.img.src !== fig.url) a.img.src = fig.url
+      // Decoded before he comes into view, not while he moves
+      if (a.img.src !== fig.url) { a.img.src = fig.url; a.img.decode().catch(() => undefined) }
       a.img.alt = fig.label
       if (fig.turn && fig.turn !== a.fig.turn || fig.turn && !a.spin) {
         a.spin?.destroy(); a.spin?.canvas.remove()
@@ -115,8 +126,8 @@ export class Stage {
     const at = Math.max(0, scene.list.findIndex(f => f.key === (show ?? was)))
     if (!was || !before || scene.list[at]?.key !== was || show) { this.pos = this.to = at; this.vel = 0; this.rest(); if (!was && !this.calm) this.fan = 0 }
     else { const off = this.pos - this.to; this.to = at; this.pos = at + off }
-    if (this.masts[0].textContent !== scene.headline) this.masts[0].textContent = scene.headline
-    this.size(); this.kick()
+    if (this.masts[0].textContent !== scene.headline || !this.fh) { this.masts[0].textContent = scene.headline; this.size() } else if (this.openTo) this.showPins()
+    this.kick()
     if (this.now && this.now.key !== was) this.tell.look(this.now.key)
   }
 
@@ -179,7 +190,7 @@ export class Stage {
     const arc = (s: number) => `M${x - rx} ${y}A${rx} ${ry} 0 0 ${s} ${x + rx} ${y}`
     const tube = (d: string, o: number) => `<path d="${d}" stroke="rgb(255 255 255/${0.34 * o})" stroke-width="${fh * 0.022}" stroke-linecap="round"/><path d="${d}" stroke="rgb(255 255 255/${0.95 * o})" stroke-width="1.6"/><path d="${d}" transform="translate(0 ${fh * 0.011})" stroke="rgb(60 36 14/${0.22 * o})"/>`
     this.back.innerHTML = tube(arc(1), 0.75)
-    this.front.innerHTML = tube(arc(0), 1) + `<circle r="${Math.max(9, fh * 0.019)}" fill="#fff" stroke="rgb(60 36 14/.25)"/>`
+    this.front.innerHTML = tube(arc(0), 1) + `<circle cx="0" cy="0" r="${Math.max(9, fh * 0.019)}" fill="#fff" stroke="rgb(60 36 14/.25)"/>`
     this.showPins()
   }
 
@@ -208,6 +219,9 @@ export class Stage {
     return [h, step, (this.H - 20) / 2 + (h * 0.88 + this.sizes[1].s * 0.6 + 48) / 2 - 48]
   }
 
+  /** The line-up or the zoom is on its way */
+  private get moving() { return !!this.drag?.moved || Math.abs(this.pos - this.to) >= 0.02 || this.zoomed !== this.zoomTo }
+
   // Drawing
 
   private draw() {
@@ -229,22 +243,26 @@ export class Stage {
         op += ((d >= 0 ? 1 : 0) - op) * z
         if (z > 0.5) layer = 20 - Math.abs(d - 3)
       }
-      const st = a.box.style
-      st.transform = `translate3d(${W / 2 - fw / 2 + x}px,${F - fh + y + fh * SOLE}px,0) scale(${s})`
-      st.opacity = String(op); st.zIndex = String(layer); st.visibility = op < 0.01 ? 'hidden' : ''
+      const hidden = op < 0.01
+      put(a.box, 'visibility', hidden ? 'hidden' : '')
+      if (hidden) continue
+      put(a.box, 'transform', `translate3d(${(W / 2 - fw / 2 + x).toFixed(2)}px,${(F - fh + y + fh * SOLE).toFixed(2)}px,0) scale(${s.toFixed(4)})`)
+      put(a.box, 'opacity', op.toFixed(3)); put(a.box, 'zIndex', String(layer))
     }
-    this.marks.forEach((m, i) => { m.style.transform = `translate3d(${W / 2 + (i - 3) * wx}px,${wy + 14}px,0)`; m.style.opacity = String(clamp(z * 2.4 - 1.4, 0, 1)) })
+    this.marks.forEach((m, i) => { put(m, 'transform', `translate3d(${W / 2 + (i - 3) * wx}px,${wy + 14}px,0)`); put(m, 'opacity', String(clamp(z * 2.4 - 1.4, 0, 1))) })
     const [a, b] = this.masts, [p, q] = this.sizes
-    a.style.transform = `translate(${(W - p.w) / 2}px,${F - fh + fh * 0.1 - p.s * 0.84}px)`; a.style.opacity = String(1 - z * 1.6)
-    b.style.transform = `translate(${(W - q.w) / 2}px,${wy - wh - q.s * 0.72 + wh * 0.12}px)`; b.style.opacity = String(clamp(z * 2 - 1, 0, 1))
+    put(a, 'transform', `translate(${(W - p.w) / 2}px,${F - fh + fh * 0.1 - p.s * 0.84}px)`); put(a, 'opacity', String(clamp(1 - z * 1.6, 0, 1)))
+    put(b, 'transform', `translate(${(W - q.w) / 2}px,${wy - wh - q.s * 0.72 + wh * 0.12}px)`); put(b, 'opacity', String(clamp(z * 2 - 1, 0, 1)))
     // The turn: a canvas over the photo, only while he is not facing us
-    const act = this.actor, spin = act?.spin, on = !!spin?.total && Math.abs(pos - this.to) < 0.02 && z < 0.02
+    const act = this.actor, spin = act?.spin, still = !this.moving, on = !!spin?.total && still && z < 0.02
     const t = spin?.total || 1, k = ((Math.round(this.frame) % t) + t) % t, turned = on && k !== 0 && spin!.go(k, this.speed >= 0)
-    for (const x of this.actors.values()) if (x.spin) { const v = x === act && turned; x.spin.canvas.style.visibility = v ? 'visible' : 'hidden'; x.img.style.visibility = v ? 'hidden' : '' }
+    // Decoding frames takes the time of the next movement, so it waits until he stands
+    if (spin && still) spin.wake()
+    for (const x of this.actors.values()) if (x.spin) { const v = x === act && turned; put(x.spin.canvas, 'visibility', v ? 'visible' : 'hidden'); put(x.img, 'visibility', v ? 'hidden' : '') }
     const { rx, ry, x, y } = this.ring, g = (this.frame / t) * 2 * Math.PI + Math.PI / 2, knob = this.front.lastElementChild as SVGElement | null
-    if (knob) { knob.setAttribute('cx', String(x + Math.cos(g) * rx)); knob.setAttribute('cy', String(y + Math.sin(g) * ry)); knob.style.opacity = String(on ? (Math.sin(g) >= -0.02 ? 1 : 0.45) : 0) }
+    if (knob) { put(knob, 'transform', `translate(${(x + Math.cos(g) * rx).toFixed(1)}px,${(y + Math.sin(g) * ry).toFixed(1)}px)`); put(knob, 'opacity', String(on ? (Math.sin(g) >= -0.02 ? 1 : 0.45) : 0)) }
     const show = n ? clamp((1 - z * 3) * (1 - Math.min(1, Math.abs(pos - Math.round(pos)) * 1.4)), 0, 1) : 0
-    this.back.style.opacity = this.front.style.opacity = String(show)
+    put(this.back, 'opacity', show.toFixed(2)); put(this.front, 'opacity', show.toFixed(2))
   }
 
   private colour(dt: number): boolean {
@@ -253,14 +271,23 @@ export class Stage {
     this.tint = mix(this.tint, goal, this.calm ? 1 : 1 - Math.exp(-dt * (this.drag ? 30 : 12)))
     const near = this.tint.every((v, j) => Math.abs(v - goal[j]) < 0.6)
     if (near) this.tint = goal
-    this.room.style.setProperty('--wall', css(colours === 'outfit' ? mix(PAPER, this.tint, 0.17) : SAND))
-    this.room.style.setProperty('--mast', colours === 'outfit' ? css(this.tint) : '#fff')
+    put(this.room, 'backgroundColor', css(colours === 'outfit' ? mix(PAPER, this.tint, 0.17) : SAND))
+    for (const m of this.masts) put(m, 'color', colours === 'outfit' ? css(this.tint) : '#fff')
     return !near
+  }
+
+  /** Times between frames of the last movement, to see how smooth it is on a device */
+  private gaps: number[] = []
+  private paced() {
+    const g = this.gaps.sort((a, b) => a - b)
+    if (g.length > 15) this.tell.pace(Math.round(1000 / g[g.length >> 1]), g.filter(x => x > 1.6 * g[g.length >> 1]).length / g.length)
+    this.gaps = []
   }
 
   private tick = (t: number) => {
     if (this.dead) return
-    const dt = Math.min(0.032, (t - this.last) / 1000 || 0.016)
+    if (this.last && this.moving) this.gaps.push(t - this.last)
+    const dt = this.last ? Math.min(0.032, (t - this.last) / 1000) : 0.008
     this.last = t
     let busy = false
     if (!this.drag?.moved) {
@@ -285,8 +312,9 @@ export class Stage {
     this.draw()
     if (this.colour(dt)) busy = true
     this.raf = busy || this.drag || this.twist ? requestAnimationFrame(this.tick) : 0
+    if (!this.raf) { this.last = 0; this.paced() }
   }
-  private kick() { if (!this.raf && this.W && !this.dead) { this.last = performance.now(); this.raf = requestAnimationFrame(this.tick) } }
+  private kick() { if (!this.raf && this.W && !this.dead) { this.last = 0; this.raf = requestAnimationFrame(this.tick) } }
   /** Close to the front or the back he goes all the way. */
   private settle() { const h = (this.actor?.spin?.total ?? 0) / 2, near = Math.round(this.frame / h) * h; if (h && Math.abs(near - this.frame) < h * 0.2) { this.goal = near; this.speed = 0 } }
 
