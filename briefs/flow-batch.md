@@ -27,3 +27,4 @@ Third try, 26 Dec 2026: 3 assistants, 54 pictures in 40 minutes, no limit, 0 cre
 - The window changed its height in the middle of it. Clicks missed, and the names that were typed worked as keyboard shortcuts of Flow: two source photos got a cropped version. So a look at the open picker comes before typing, every time.
 - A shirt "worn open over the t-shirt" comes out right.
 - A visible edge between wall and floor does not matter: the app cuts him out.
+- The second list the same afternoon stopped after 21 more, all three at once: "You've reached your usage limit". So about 75 pictures a day for the account, however many assistants. A failed one is not charged.
