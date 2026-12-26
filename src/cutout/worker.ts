@@ -1,5 +1,5 @@
-import * as ort from 'onnxruntime-web/wasm'
-import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
+import * as ort from 'onnxruntime-web/webgpu'
+import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
 import { boxOf, centre, finish, lay, mainParts, median3, resample, type Plane, type Rect } from './mask'
 
 // Cuts him or a piece out of a photo. Runs in a worker, so the page stays smooth. Nothing leaves the device.
@@ -15,7 +15,7 @@ export type Job = { id: number; model: string } & (
   /** Some frames of a turn, with their calm masks and where to cut */
   | { kind: 'frames'; frames: Blob[]; masks: Uint8Array[]; parts: Rect[]; w: number })
 export interface Done { blobs: Blob[]; masks: Uint8Array[]; parts: Rect[]; w: number; h: number }
-export type Answer = { id: number } & ({ done: Done } | { progress: 1 } | { error: string })
+export type Answer = { id: number } & ({ done: Done; fast?: boolean } | { progress: 1 } | { error: string })
 
 /** Every picture of him has this shape: feet at the same height, body in the middle, the same size. */
 export const STILL = { w: 800, h: 1776 }, FRAME = { w: 540, h: 1200 }
@@ -28,8 +28,33 @@ const N = 320
 
 ort.env.wasm.wasmPaths = { wasm: new URL(wasm, self.location.href).href }
 ort.env.wasm.numThreads = 1
-let session: Promise<ort.InferenceSession> | undefined
-const load = (model: string) => (session ??= ort.InferenceSession.create(model, { graphOptimizationLevel: 'all' }).catch(e => { session = undefined; throw e }))
+type Model = { s: ort.InferenceSession; fast: boolean }
+let model: Promise<Model> | undefined
+
+async function run(s: ort.InferenceSession, t: Float32Array): Promise<Float32Array> {
+  const input = new ort.Tensor('float32', t, [1, 3, N, N]), out = await s.run({ [s.inputNames[0]]: input }, [s.outputNames[0]])
+  const y = Float32Array.from(out[s.outputNames[0]].data as Float32Array)
+  input.dispose()
+  return y
+}
+
+/** A dark oval on white. Every device must see the oval and nothing else: some graphics chips calculate wrong. */
+async function sees(s: ort.InferenceSession): Promise<boolean> {
+  const t = Float32Array.from({ length: 3 * N * N }, (_, i) => { const x = i % N, y = Math.floor(i / N) % N; return ((x - 160) / 50) ** 2 + ((y - 170) / 120) ** 2 < 1 ? -1.5 : 1.5 })
+  const y = await run(s, t), at = (list: number[][], v: number) => list.every(([a, b]) => Math.abs(y[b * N + a] - v) < 0.05)
+  return at([[160, 60], [160, 100], [160, 170], [160, 240], [160, 284], [118, 170], [202, 170], [130, 90]], 1) && at([[105, 170], [215, 170], [20, 20], [300, 300], [60, 170], [260, 170]], 0)
+}
+
+/** On the graphics chip where that works, up to 50 times faster. Else on the processor. */
+const load = (url: string, slow = false): Promise<Model> => (model ??= (async () => {
+  if (!slow && 'gpu' in navigator) try {
+    const s = await ort.InferenceSession.create(url, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' })
+    if (await sees(s)) return { s, fast: true }
+    console.warn('Cutouts: the graphics chip gives wrong results')
+    await s.release()
+  } catch (e) { console.warn('Cutouts without the graphics chip:', (e as Error).message) }
+  return { s: await ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), fast: false }
+})().catch(e => { model = undefined; throw e }))
 
 const canvas = (w: number, h: number) => {
   const c = new OffscreenCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true })!
@@ -47,8 +72,7 @@ async function see(s: ort.InferenceSession, im: ImageBitmap, r: Rect): Promise<P
   let top = 1
   for (let i = 0; i < d.length; i++) if ((i & 3) < 3 && d[i] > top) top = d[i]
   for (let i = 0; i < N * N; i++) for (let c = 0; c < 3; c++) t[c * N * N + i] = (d[4 * i + c] / top - [0.485, 0.456, 0.406][c]) / [0.229, 0.224, 0.225][c]
-  const input = new ort.Tensor('float32', t, [1, 3, N, N]), out = await s.run({ [s.inputNames[0]]: input }, [s.outputNames[0]])
-  const y = out[s.outputNames[0]].data as Float32Array
+  const y = await run(s, t)
   let lo = Infinity, hi = -Infinity
   for (const v of y) { if (v < lo) lo = v; if (v > hi) hi = v }
   return y.map(v => (v - lo) / (hi - lo || 1))
@@ -170,10 +194,21 @@ self.onmessage = (e: MessageEvent<Job>) => {
     try {
       if (j.kind === 'calm') return reply({ id: j.id, done: calm(j) })
       if (j.kind === 'frames') return reply({ id: j.id, done: await frames(j, tell) })
-      const s = await load(j.model)
-      if (j.kind === 'masks') return reply({ id: j.id, done: await masks(s, j.frames, tell) })
-      const im = await createImageBitmap(j.photo)
-      try { reply({ id: j.id, done: await (j.kind === 'person' ? person(s, im) : piece(s, im, j.kind === 'shoes')) }) } finally { im.close() }
+      const work = async ({ s }: Model): Promise<Done> => {
+        if (j.kind === 'masks') return masks(s, j.frames, tell)
+        const im = await createImageBitmap(j.photo)
+        try { return await (j.kind === 'person' ? person(s, im) : piece(s, im, j.kind === 'shoes')) } finally { im.close() }
+      }
+      const m = await load(j.model)
+      let done: Done
+      try { done = await work(m) } catch (e) {
+        // The chip may stop halfway, when the phone needs it for something else. Once more without it
+        if (!m.fast || /found in this/.test((e as Error).message)) throw e
+        console.warn('Cutouts: the graphics chip stopped,', (e as Error).message)
+        model = undefined
+        done = await work(await load(j.model, true))
+      }
+      reply({ id: j.id, done, fast: m.fast })
     } catch (err) { reply({ id: j.id, error: (err as Error).message || 'This photo could not be cut out.' }) }
   })
 }

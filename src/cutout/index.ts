@@ -19,8 +19,13 @@ type Work = Without<Job>
 interface Order { work: Work; ok: (d: Done) => void; no: (e: Error) => void; tell?: () => void }
 interface Hand { w: Worker; id: number; order?: Order }
 
-/** Workers side by side. Each has its own copy of the model, about 150 MB, so small phones get fewer. */
-export const HANDS = Math.max(1, Math.min(((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8 ? 2 : 3, Math.floor((navigator.hardwareConcurrency || 2) / 2)))
+/**
+ * Workers side by side. Each has its own copy of the model, about 150 MB. With the graphics chip two keep it busy, without it
+ * three share the work.
+ */
+export const HANDS = Math.max(1, Math.min('gpu' in navigator || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8 ? 2 : 3, Math.floor((navigator.hardwareConcurrency || 2) / 2)))
+/** Whether the graphics chip does the work. Known after the first cutout */
+export let onChip: boolean | undefined
 const REST = 30_000
 const hands: Hand[] = [], orders: Order[] = []
 let last = 0, rest: ReturnType<typeof setTimeout> | undefined
@@ -32,7 +37,7 @@ function hire(): Hand {
     if (!o || a.id !== hand.id) return
     if ('progress' in a) return o.tell?.()
     hand.order = undefined
-    if ('done' in a) o.ok(a.done); else o.no(new Error(a.error))
+    if ('done' in a) { if (a.fast !== undefined) onChip = a.fast; o.ok(a.done) } else o.no(new Error(a.error))
     next()
   }
   // It did not load, or ran out of memory. Its job fails, the next one gets a new worker

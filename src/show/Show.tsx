@@ -162,7 +162,7 @@ export function Show() {
       <h2>Colours</h2><Segments label="Colours" of={[['sand', 'Sand'], ['outfit', 'From the outfit']]} value={colours} set={look => save({ look })} />
       <h2>City for the forecast</h2><CityField key={city?.name ?? ''} city={city} set={c => { setMine({ day: mine.day }); save({ city: c }) }} />
       <p>Sends only the city. Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a></p>
-      <h2>Cutouts</h2><p>{left > 0 && cuts.making ? `${cuts.done} of ${cuts.total} ready` : `All ${cuts.done} looks ready`}{cuts.pace ? `, ${(cuts.pace / 1000).toFixed(1)} s each` : ''}.{cuts.making === 'turn' ? ` ${status}.` : cuts.turnTime ? ` The last turn took ${Math.round(cuts.turnTime / 1000)} s.` : ''}{cuts.problem && ` ${cuts.problem}`}</p>
+      <h2>Cutouts</h2><p>{left > 0 && cuts.making ? `${cuts.done} of ${cuts.total} ready` : `All ${cuts.done} looks ready`}{cuts.pace ? `, ${(cuts.pace / 1000).toFixed(1)} s each` : ''}.{cuts.making === 'turn' ? ` ${status}.` : cuts.turnTime ? ` The last turn took ${Math.round(cuts.turnTime / 1000)} s.` : ''}{cuts.chip === undefined ? '' : cuts.chip ? ' Uses the graphics chip.' : ' Uses the processor only.'}{cuts.problem && ` ${cuts.problem}`}</p>
       <a className="flat wide" href="./">Open the current app</a>
     </div>}
     <div className="bar">
