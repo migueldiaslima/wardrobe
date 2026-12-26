@@ -9,6 +9,8 @@ dist
 *.webp
 *.png
 !public/*.png
+# Drawn by tools/ideas, no photos of him or his clothes
+!public/ideas/*.webp
 *.mp4
 *.webm
 *.mov
