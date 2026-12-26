@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Garment, Occasion, Season } from '../types'
 import { OCCASIONS, SEASONS, isHeavy } from '../engine/engine'
+import { isSample, store } from '../store/store'
 import { MAX_DETAILS, detailsToSave } from '../vision/details'
+import { shrink } from '../vision/image'
+import { KEEP } from '../vision/intake'
 import { Pic, SureButton, cap } from './parts'
 import './GarmentForm.css'
 
@@ -15,6 +18,22 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
   const [start] = useState(value)
   // Kept apart from the rest: no other field can wipe it, and details read while the form is open show up
   const [typed, setTyped] = useState<string>()
+  // Another photo of the same piece. It is stored only when he saves, under a new name, so its cutout and the sync see a new picture
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string }>(), [problem, setProblem] = useState(''), [saving, setSaving] = useState(false)
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
+  const picker = useRef<HTMLInputElement>(null)
+  async function pick(file?: File) {
+    if (!file) return
+    setProblem('')
+    try { const blob = await shrink(file, KEEP); setPhoto({ blob, url: URL.createObjectURL(blob) }) } catch (e) { setProblem((e as Error).message) }
+  }
+  async function submit() {
+    if (!ok || saving) return
+    setSaving(true)
+    const imageId = photo ? await store.saveBlob(photo.blob) : value.imageId
+    onSave({ ...g, imageId, name: g.name.trim(), kind: g.kind.trim().toLowerCase() || 'garment', details: detailsToSave(typed, value.details) })
+    if (photo && value.imageId) void store.removeBlob(value.imageId)
+  }
   const ref = useRef<HTMLDialogElement>(null)
   // Focus the save button, so the phone keyboard does not open on the first field
   const primary = useRef<HTMLButtonElement>(null)
@@ -24,15 +43,18 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
   const ok = g.name.trim() && g.occasions.length && g.seasons.length
   return (
     // A tap beside the form closes it, unless something was changed
-    <dialog ref={ref} onClick={e => { if (e.target === ref.current && g === start && typed === undefined) ref.current.close() }} onClose={onClose} aria-label={title ?? (g.name || 'New piece')}>
-      <form onSubmit={e => { e.preventDefault(); if (ok) onSave({ ...g, name: g.name.trim(), kind: g.kind.trim().toLowerCase() || 'garment', details: detailsToSave(typed, value.details) }) }}>
+    <dialog ref={ref} onClick={e => { if (e.target === ref.current && g === start && typed === undefined && !photo) ref.current.close() }} onClose={onClose} aria-label={title ?? (g.name || 'New piece')}>
+      <form onSubmit={e => { e.preventDefault(); void submit() }}>
         {title && <h2>{title}</h2>}
-        <div className="form-top"><div className="hang"><Pic g={g} /></div>
+        <div className="form-top"><div className="form-pic"><div className="hang">{photo ? <img className="photo" src={photo.url} alt="The new photo" /> : <Pic g={g} />}</div>
+          {!isSample(g.id) && <><button type="button" className="link" data-own onClick={() => picker.current?.click()}>{photo || value.imageId ? 'Change photo' : 'Add photo'}</button>
+            <input ref={picker} id="g-photo" hidden type="file" accept="image/*" onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} /></>}</div>
           <div className="grow">
             <label>Name<input id="g-name" value={g.name} onChange={e => up({ name: e.target.value })} required /></label>
             <label>Type<input id="g-kind" value={g.kind} placeholder="crew sweater" onChange={e => up({ kind: e.target.value })} /></label>
           </div>
         </div>
+        {problem && <p className="bad" role="alert">{problem}</p>}
         {note && <p className="note">{note}</p>}
         <fieldset><legend>Where it goes</legend><div className="chips">{SLOTS.map(([v, l]) =>
           <button type="button" key={v} aria-pressed={g.slot === v} onClick={() => up({ slot: v })}>{l}</button>)}</div></fieldset>
@@ -58,7 +80,7 @@ export function GarmentForm({ value, note, title, saveLabel = 'Save', closeLabel
         <fieldset><legend>Weather</legend><div className="chips">{SEASONS.map((s: Season) =>
           <button type="button" key={s} aria-pressed={g.seasons.includes(s)} onClick={() => up({ seasons: flip(g.seasons, s) })}>{cap(s)}</button>)}</div></fieldset>
         <label>Price, optional<input id="g-price" type="number" inputMode="decimal" min="0" step="0.01" value={g.price ?? ''} onChange={e => up({ price: e.target.value ? +e.target.value : undefined })} /></label>
-        <div className="row actions"><button ref={primary} className="main grow" disabled={!ok}>{saveLabel}</button>
+        <div className="row actions"><button ref={primary} className="main grow" disabled={!ok || saving}>{saveLabel}</button>
           <button type="button" onClick={() => ref.current?.close()}>{closeLabel}</button>
           {onDelete && <SureButton onSure={onDelete}>Remove</SureButton>}</div>
       </form>

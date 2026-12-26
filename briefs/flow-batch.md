@@ -28,3 +28,6 @@ Third try, 26 Dec 2026: 3 assistants, 54 pictures in 40 minutes, no limit, 0 cre
 - A shirt "worn open over the t-shirt" comes out right.
 - A visible edge between wall and floor does not matter: the app cuts him out.
 - The second list the same afternoon stopped after 21 more, all three at once: "You've reached your usage limit". So about 75 pictures a day for the account, however many assistants. A failed one is not charged.
+
+## A changed photo of a piece
+The four characters at the end of a piece name in the list come from its photo, so they change when he changes the photo in the app (Edit, Change photo). The blue jeans are then listed under a new ending. In all three Flow projects they stay `blue-carpenter-jeans-clean`: no new upload.
