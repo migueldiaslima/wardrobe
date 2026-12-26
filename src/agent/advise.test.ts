@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_WEIGHTS as W } from '../engine/demo'
 import type { Garment, Occasion, Season } from '../types'
-import { advise, nextCard, planned, wordsOfCard } from './advise'
+import { advise, nextCard, owns, planned, wordsOfCard } from './advise'
 import { IDEAS, ideaOf } from './ideas'
 import { learn, loudness, familyOf, wordsOf, type Answers } from './taste'
 
@@ -53,6 +53,28 @@ describe('advice', () => {
     expect(r.pick!.outfits.flatMap(o => o.items).some(g => g.id === 'idea:dark-brown-suede-loafers')).toBe(false)
   })
   it('stays quiet while the wardrobe is empty', () => { expect(ask({}, []).pick).toBeUndefined(); expect(ask({}, [mine[0]]).pick).toBeUndefined() })
+})
+
+describe('what he owns', () => {
+  const has = (g: Garment, slug: string) => owns([g], ideaOf(`idea:${slug}`)!)
+  it('is recognised although the words and the colour of a photo differ', () => {
+    expect(has(own('White Oxford shirt', 'top', 'oxford shirt', '#eceef2', 4), 'white-relaxed-oxford-shirt')).toBe(true)
+    expect(has(own('Brown loafers', 'shoes', 'loafers', '#50382c', 4), 'dark-brown-suede-loafers')).toBe(true)
+    expect(has(own('Navy crew t-shirt', 'top', 't-shirt', '#222c40', 2), 'navy-knitted-t-shirt')).toBe(false)
+  })
+  it('is not confused with another colour, cloth or kind', () => {
+    const shirt = own('White Oxford shirt', 'top', 'oxford shirt', '#eceef2', 4)
+    for (const s of ['light-blue-relaxed-oxford-shirt', 'white-linen-shirt', 'blue-striped-poplin-shirt', 'cream-heavy-boxy-t-shirt', 'cream-open-collar-shirt']) expect(has(shirt, s)).toBe(false)
+    expect(has(own('Dark green crew neck sweater', 'mid', 'crewneck sweater', '#33473a'), 'forest-green-fine-roll-neck')).toBe(false)
+    expect(has(own('Brown suede loafers', 'shoes', 'suede loafers', '#4a3226', 4), 'dark-brown-derby-shoes')).toBe(false)
+  })
+  it('never comes as a card or as advice', () => {
+    const list = [...mine, own('White Oxford shirt', 'top', 'oxford shirt', '#eceef2', 4)], a: Answers = {}, last: string[] = []
+    for (let i = 0; i < 60; i++) { const c = nextCard(list, W, [], a, learn(a), last.slice(-4)); if (!c) break; a[c.id] = { yes: null, words: {}, at: i }; last.push(c.id) }
+    expect(last).not.toContain('idea:white-relaxed-oxford-shirt')
+    const r = ask({}, list); expect([r.pick, r.surprise, ...r.more].map(x => x!.idea.slug)).not.toContain('white-relaxed-oxford-shirt')
+    expect(r.pick!.reasons.join(' ')).not.toContain('no shirt')
+  })
 })
 
 describe('cards', () => {

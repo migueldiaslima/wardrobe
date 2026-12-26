@@ -1,5 +1,6 @@
 import type { ContextScore, Garment, Occasion, Outfit, Season, Weights } from '../types'
 import { contextScores, coatNeed, differentOf, isHeavy, newOutfitsWith, similarity, totalOf, varied, withCoat } from '../engine/engine'
+import { deltaE } from '../engine/color'
 import type { Look } from '../tryon/looks'
 import { IDEAS, ideaOf, type Idea } from './ideas'
 import { colourIn, fabricOf, familyOf, inWords, loudness, styleOf, wordsOf, wordsOfOutfit, type Answers, type Taste } from './taste'
@@ -15,6 +16,8 @@ export const ADVICE = {
   gap: 0.7,
   /** More alike than this to a piece he owns: not worth showing */
   twin: 0.72,
+  /** Two colours with the same name and closer than this are the same colour to him. Photos are never exact */
+  shade: 16,
   /** A surprise stands out at least this much, and works in at least this many outfits */
   bold: 0.5,
   reach: 4,
@@ -57,6 +60,24 @@ const FABRIC: Record<string, string> = { plain: 'plain cotton', cable: 'cable kn
 export const planned = (answers: Answers): Idea[] =>
   Object.entries(answers).filter(([, a]) => !a.off && (a.want || a.why === 'own')).map(([k]) => ideaOf(k)).filter((i): i is Idea => !!i)
 
+const creamy = (g: Garment) => /cream|ecru|ivory|off-white/.test(g.name.toLowerCase())
+/**
+ * Does he own this already? His pieces are named after a photo ("oxford shirt"), the catalogue has its own words
+ * ("relaxed oxford shirt"), so this looks at what it is, its cloth and its colour, not at the exact words.
+ */
+export function owns(owned: Garment[], idea: Idea): boolean {
+  // A crewneck is no roll neck
+  const noun = new RegExp(/roll neck/.test(idea.kind) ? 'roll.?neck|turtle|polo neck' : `\\b${idea.kind.split(' ').pop()!.replace(/s$/, '')}`), cloth = (g: Garment) => { const f = fabricOf(g); return f === 'poplin' ? 'plain' : f }
+  return owned.some(g => {
+    if (g.slot !== idea.slot) return false
+    if (similarity(g, idea) > ADVICE.twin) return true
+    // Shoes often come without a word about the leather
+    const same = cloth(g) === cloth(idea) || (g.slot === 'shoes' && cloth(g) === 'plain')
+    return same && familyOf(g) === familyOf(idea) && noun.test(`${g.kind} ${g.name}`.toLowerCase()) && g.pattern === idea.pattern
+      && colourIn(g) === colourIn(idea) && creamy(g) === creamy(idea) && deltaE(g.color, idea.color) < ADVICE.shade
+  })
+}
+
 /** 0 to 1: another kind, fabric and colour than what he owns on that part of the body. */
 export function freshness(idea: Garment, owned: Garment[]): number {
   const near = owned.filter(g => GROUP(g) === GROUP(idea)), has = (f: (g: Garment) => string) => near.some(g => f(g) === f(idea))
@@ -89,7 +110,7 @@ export function advise(owned: Garment[], weights: Weights, answers: Answers, tas
   }
   // On an empty wardrobe nothing can be judged yet
   const list = !newOutfitsPossible(owned) ? [] : IDEAS.filter(i => { const a = answers[i.id]; return !a || a.off || a.yes === null || (a.yes && a.want === undefined) })
-    .filter(i => !base.some(g => similarity(g, i) > ADVICE.twin))
+    .filter(i => !owns(base, i))
     .map(i => judge(i, base, before))
   const top = Math.max(0.01, ...list.map(x => x.gain)), most = Math.max(0.01, ...list.map(x => x.here))
   const scored = list.map(x => ({
@@ -164,7 +185,8 @@ export function nextCard(owned: Garment[], weights: Weights, looks: Look[], answ
     const best = mine.map(l => ({ l, v: taste.doubt(wordsOfOutfit(l.items)) - 0.5 * Math.max(0, ...last.filter(k => k.startsWith('look:')).map(k => looks.find(x => x.key === k)?.ids.filter(i => l.look.ids.includes(i)).length ?? 0)) / l.items.length })).sort((a, b) => b.v - a.v)[0].l
     return { id: best.look.key, ...best }
   }
-  const ranked = IDEAS.filter(i => open(i.id)).map(idea => {
+  // What he owns he has said yes to already
+  const ranked = IDEAS.filter(i => open(i.id) && !owns(owned, i)).map(idea => {
     const w = wordsOf(idea), p = taste.like(w)
     const again = seen.reduce((s, x, k) => s + (0.3 * +(familyOf(x) === familyOf(idea)) + 0.2 * +(colourIn(x) === colourIn(idea)) + 0.2 * +(x.fabric === idea.fabric) + 0.1 * +(x.slot === idea.slot)) / (seen.length - k), 0)
     return { idea, v: taste.doubt(w) * (0.4 + 2.4 * p * (1 - p)) - again - 0.6 * (asked.get(idea.kind) ?? 0) - (given.length < 4 ? loudness(idea) : 0) }
