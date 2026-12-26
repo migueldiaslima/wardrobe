@@ -22,3 +22,8 @@ Tried on 25 Dec 2026: 3 assistants, 22 pictures, 60 minutes, about 30,000 tokens
 Use one assistant in the project Wardrobe. Look for the download message right after the click, it is gone in a few seconds.
 
 Second try with several, 25 Dec 2026: the photos were uploaded to every project, 3 assistants, 21 pictures in 26 minutes, no freezes, no wrong photos. About 17,000 tokens a picture in a batch of 11, 28,000 in batches of 5. So: photos in every project, 2 or 3 assistants, 10 or more outfits each.
+
+Third try, 26 Dec 2026: 3 assistants, 54 pictures in 40 minutes, no limit, 0 credits. About 15,500 tokens a picture in lists of 18, the best so far.
+- The window changed its height in the middle of it. Clicks missed, and the names that were typed worked as keyboard shortcuts of Flow: two source photos got a cropped version. So a look at the open picker comes before typing, every time.
+- A shirt "worn open over the t-shirt" comes out right.
+- A visible edge between wall and floor does not matter: the app cuts him out.
