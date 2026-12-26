@@ -33,6 +33,11 @@ describe('advice', () => {
     expect(loudness(surprise!.idea)).toBeGreaterThanOrEqual(0.5)
     expect(surprise!.count).toBeGreaterThanOrEqual(4)
   })
+  it('has a milder surprise for someone who turns down everything bold', () => {
+    const a: Answers = Object.assign({}, ...IDEAS.filter(i => loudness(i) >= 0.5).slice(0, 30).map(i => no(i.slug, { why: 'much' }))), r = ask(a)
+    expect(r.surprise).toBeDefined()
+    expect(r.surprise!.idea.slot).not.toBe(r.pick!.idea.slot)
+  })
   it('follows his taste', () => {
     const a = { ...yes('burgundy-corduroy-overshirt'), ...yes('olive-corduroy-overshirt'), ...yes('camel-wide-corduroy-trousers'), ...no('blue-denim-shirt'), ...no('white-relaxed-oxford-shirt'), ...no('white-linen-shirt') }, r = ask(a)
     expect(familyOf(r.pick!.idea)).not.toBe('shirt')

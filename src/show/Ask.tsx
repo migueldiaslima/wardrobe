@@ -21,7 +21,7 @@ const SHOPS: [string, (i: Idea) => string | false][] = [
 const small = (s: string) => s[0].toLowerCase() + s.slice(1)
 const list = (l: string[]) => (l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`)
 
-export interface AskProps { data: Data; urls: Map<string, string>; /** His own outfits with a finished cutout */ looks: Look[]; id?: string; go: (at: 'ask' | 'wardrobe', id?: string) => void; back: () => void; say: (t: string) => void }
+export interface AskProps { data: Data; urls: Map<string, string>; /** His own outfits with a finished cutout */ looks: Look[]; id?: string; go: (at: 'ask' | 'wardrobe', id?: string) => void; back: () => void; say: (t: string) => void; /** Is there a surprise further down? */ setSurprise: (on: boolean) => void }
 
 export function Ask(p: AskProps) {
   const { data, id } = p, given = Object.values(data.answers).some(a => !a.off)
@@ -124,10 +124,12 @@ const Links = ({ idea }: { idea: Idea }) => <div className="links">{SHOPS.map(([
 const Tip = ({ a }: { a: Advice }) => <p className="tip">{a.idea.tip} Usually {euros(a.idea.cost)}.</p>
 const Three = ({ a, urls }: { a: Advice; urls: Map<string, string> }) => (a.outfits.length > 0 ? <div className="rack lays">{a.outfits.map(o => <Lay key={o.items.map(x => x.id).join()} o={o} urls={urls} mark={a.idea.id} />)}</div> : null)
 
-function Advised({ data, urls, go, say, only }: AskProps & { /** One piece instead of the advice */ only?: Idea }) {
+function Advised({ data, urls, go, say, only, setSurprise }: AskProps & { /** One piece instead of the advice */ only?: Idea }) {
   const { made, taste, busy } = useAdvice(data), room = useRoom()
   const a = useMemo(() => (only ? made?.about(only) : made?.pick), [made, only])
   const wants = useMemo(() => planned(data.answers).filter(i => data.answers[i.id].want), [data.answers])
+  const more = !only && !!made?.surprise
+  useEffect(() => { setSurprise(more); return () => setSurprise(false) }, [more])
   const open = (id: string) => { forget(`ask ${id}`); go('ask', id) }
   if (!a) return <Page at="ask" className="verdict" style={room.style}><Room room={room} word="Ask"><i /></Room><div className="pad"><h1>{made && !busy ? 'Nothing to advise yet' : 'Looking for your next piece'}</h1>
     <p>{made && !busy ? 'Add a few tops, bottoms and shoes in Wardrobe first.' : 'Comparing the catalogue with your wardrobe.'}</p></div></Page>

@@ -75,6 +75,7 @@ export function Show() {
   useEffect(() => { if (data.loaded && has.size && !swept.current) { swept.current = true; void sweep(new Set([...has, ...all.flatMap(x => (x.imageId ? [x.imageId] : []))])) } }, [data.loaded, has])
 
   const room = useRef<HTMLDivElement>(null), today = useRef<TodayHandle>(null), flow = useRef<{ fps: number; late: number }>(undefined), { H } = useWindow()
+  const [surprise, setSurprise] = useState(false)
   const [panel, setPanel] = useState(false), [adding, setAdding] = useState(false), [zoomed, setZoomed] = useState(false), [toast, setToast] = useState('')
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 2800); return () => clearTimeout(t) }, [toast])
   useEffect(() => { setPanel(false); setAdding(false); data.setError('') }, [place])
@@ -112,7 +113,7 @@ export function Show() {
       {at === 'piece' && g && <PieceView key={g.id} data={data} g={g} outfits={outfits} looks={withIt} urls={cuts.urls} onLook={onLook} onPhotos={() => go('photos')} />}
       {at === 'shop' && <Shop data={data} urls={cuts.urls} onOpen={id => go('verdict', id)} onIdea={id => go('ask', id)} onNew={() => setDraft({ g: blank('candidate'), isNew: true })} onCompare={() => go('compare')} />}
       {at === 'verdict' && g && <Verdict key={g.id} data={data} g={g} look={withIt[0]} urls={cuts.urls} onBought={() => bought(g)} onDrop={() => dropped(g)} onTry={tryOn} />}
-      {at === 'ask' && <Ask data={data} urls={cuts.urls} looks={place.id === 'cards' ? mine.filter(l => cuts.urls.has(l.key)) : mine} id={place.id} go={go} back={back} say={setToast} />}
+      {at === 'ask' && <Ask data={data} urls={cuts.urls} looks={place.id === 'cards' ? mine.filter(l => cuts.urls.has(l.key)) : mine} id={place.id} go={go} back={back} say={setToast} setSurprise={setSurprise} />}
       {at === 'compare' && <CompareView data={data} urls={cuts.urls} onOpen={id => go('verdict', id)} />}
       {at === 'settings' && <Settings data={data} cuts={cuts} status={status} flow={flow.current} go={go} />}
       {at === 'photos' && <Page at="photos"><header className="head low"><Mast most={H * 0.3}>Photos</Mast><h1 className="sr">Make photos</h1></header>
@@ -127,7 +128,7 @@ export function Show() {
         <button className="glass" onClick={() => today.current?.zoom(!zoomed)}>{zoomed ? 'Back' : 'Week'}</button>{gear}</>
         : at === 'wardrobe' ? <><span />{check.waiting > 0 && !data.busy && <button className="glass" onClick={check.start}>Check {check.waiting}</button>}
           <button className="glass" aria-expanded={adding} onClick={() => setAdding(!adding)}>Add</button>{gear}</>
-        : at === 'shop' || (at === 'ask' && (!place.id || place.id === 'now')) ? <><span />{gear}</>
+        : at === 'shop' || (at === 'ask' && (!place.id || place.id === 'now')) ? <>{at === 'ask' && surprise ? <button className="glass" onClick={() => document.querySelector('.surprise')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>Surprise</button> : <span />}{gear}</>
         : <><button className="glass" onClick={back}>Back</button>{g && <button className="glass" onClick={() => setDraft({ g, isNew: false })}>Edit</button>}{(at === 'piece' || at === 'verdict') && gear}</>}
     </div>
     {adding && <div className="drop glass right acts"><PhotoButton className="pill strong" multiple onPhotos={f => { setAdding(false); void data.addPhotos(f, 'owned') }}>Add photos</PhotoButton>

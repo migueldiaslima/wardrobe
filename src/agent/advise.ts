@@ -20,6 +20,8 @@ export const ADVICE = {
   shade: 16,
   /** A surprise stands out at least this much, and works in at least this many outfits */
   bold: 0.5,
+  /** When nothing that bold suits him, the surprise gets milder in these steps: how bold, and how likely he likes it */
+  milder: [[0.5, 0.45], [0.35, 0.4], [0.2, 0.35], [0, 0]] as const,
   reach: 4,
   /** What a piece for the other season is worth, next to one he can wear now */
   later: 0.65,
@@ -163,10 +165,10 @@ export function advise(owned: Garment[], weights: Weights, answers: Answers, tas
 
   const pick = scored[0]
   // Not the same part of the body as the pick, unusual for him, and still easy to wear with what he has
-  const wild = scored.filter(x => pick && x.idea.slot !== pick.idea.slot && familyOf(x.idea) !== familyOf(pick.idea) && loudness(x.idea) >= ADVICE.bold && x.hope > 0.45)
+  const wild = (bold: number, hope: number) => scored.filter(x => pick && x.idea.slot !== pick.idea.slot && familyOf(x.idea) !== familyOf(pick.idea) && loudness(x.idea) >= bold && x.hope > hope)
     .map(x => ({ x, v: (x.idea.seasons.includes(season) ? 1 : ADVICE.later) * x.hope * (0.5 * x.fresh + 0.3 * loudness(x.idea) + 0.2 * (x.gain / top)) })).sort((a, b) => b.v - a.v)
   let surprise: Advice | undefined
-  for (const { x } of wild.slice(0, 8)) { const a = finish(x); if (a.count >= ADVICE.reach) { surprise = a; break } }
+  for (const [bold, hope] of ADVICE.milder) if (!surprise) for (const { x } of wild(bold, hope).slice(0, 8)) { const a = finish(x); if (a.count >= ADVICE.reach) { surprise = a; break } }
   const more: typeof scored = [], taken = new Set([pick, ...scored.filter(x => x.idea === surprise?.idea)].filter(Boolean).map(x => familyOf(x.idea)))
   for (const x of scored) if (more.length < 5 && (taste.n < ADVICE.knows || x.like > 0.45) && !taken.has(familyOf(x.idea))) { more.push(x); taken.add(familyOf(x.idea)) }
   return {
