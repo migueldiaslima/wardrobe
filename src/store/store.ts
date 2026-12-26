@@ -115,6 +115,11 @@ export const store = {
   /** Same, but throws StorageDown when the storage does not answer. For everything that is compared, sent or written back */
   sure: (id: string) => read<Blob>(id),
   damaged: (id: string) => damaged.has(id),
+  /** Which of these are not on this device. Reads no photo, so it is quick */
+  async absent(ids: string[]): Promise<string[]> {
+    const there = new Set([...mem.keys(), ...(link ? (await tried(s => keys(s))).map(String) : [])])
+    return ids.filter(id => !there.has(id))
+  },
   /** Saved try-on pictures and clips ("look:" keys) and the list that names them ("tryon:looks"). */
   async looks(): Promise<string[]> {
     let saved: IDBValidKey[] = []

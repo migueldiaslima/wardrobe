@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { City } from '../types'
 import { cutOut, madeWith } from '../cutout'
 import { OCCASIONS } from '../engine/engine'
@@ -26,6 +26,22 @@ function CityField({ city, set }: { city?: City; set: (c?: City) => void }) {
     {found?.map(c => <button type="button" className="place" key={`${c.lat},${c.lon}`} onClick={() => set({ name: c.name, lat: c.lat, lon: c.lon })}>{c.name}<small>{c.where}</small></button>)}
     {msg && <p role="status">{msg}</p>}
   </form>
+}
+
+declare const __BUILT__: string
+/** May the browser throw the wardrobe away when the device is full? And which version of the app is this? */
+function Storage() {
+  const [s, set] = useState<{ safe: boolean; used?: number; left?: number }>()
+  useEffect(() => { void (async () => {
+    const st = navigator.storage
+    if (!st?.persisted) return
+    // Asking again costs nothing, and the answer changes once the app is on the home screen
+    const safe = await st.persisted() || await st.persist().catch(() => false), e = await st.estimate().catch(() => undefined)
+    set({ safe, used: e?.usage, left: e?.quota && e.usage !== undefined ? e.quota - e.usage : undefined })
+  })() }, [])
+  const size = (n?: number) => (n === undefined ? '' : n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`)
+  return <>{s && <p>{s.safe ? 'Storage is protected.' : 'Storage is not protected: the browser may clear it when the device is full. Add the app to your home screen to change that, and keep sync on.'}{s.used !== undefined && ` ${size(s.used)} used, ${size(s.left)} free.`}</p>}
+    <p className="fine">Version of {new Date(__BUILT__).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</p></>
 }
 
 /** Cuts one photo out twice, the second time against the clock: the first also loads the model. */
@@ -85,7 +101,7 @@ export function Settings({ data, cuts, status, flow, go }: { data: Data; cuts: C
           <option value={2}>2, front and back</option><option value={4}>4, with both sides</option></select></label></section>
       <section className="panel"><h2>This device</h2>
         <p>{status || `${cuts.done} photos cut out.`}{flow ? ` Last movement: ${flow.fps} frames per second, ${Math.round(100 * flow.late)}% late.` : ''}{cuts.problem && ` ${cuts.problem}`}</p>
-        {looks[0] && <SpeedTest look={looks[0].key} />}</section>
+        {looks[0] && <SpeedTest look={looks[0].key} />}<Storage /></section>
       <p className="fine end"><a href="./?old">Open the old design</a></p>
     </div>
   </Page>

@@ -41,6 +41,8 @@ export function useSync(ready: boolean, adopted: (garments: Garment[] | undefine
     live.current.asking = false
     take.current(o.garments, o.settings)
     live.current.last = Date.now(); live.current.lost = o.lost ?? 0
+    // The browser may have emptied its storage while the app was open. Then it also forgot that sync is on
+    if (live.current.on) void Promise.all([store.saveNote('sync:on', true), hint.current ? store.saveNote('sync:account', hint.current) : undefined])
     patch({ synced: true, conflicts: [], message: done(), problem: false })
     return true
   }

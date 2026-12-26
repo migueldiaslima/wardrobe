@@ -19,7 +19,7 @@ import { Settings } from './Settings'
 import { OCC, SEA, Today, type TodayHandle } from './Today'
 import { useCuts, type Want } from './useCuts'
 import { useToday } from './useToday'
-import { blank, useWardrobe } from './useWardrobe'
+import { blank, useWardrobe, type Data } from './useWardrobe'
 import { PieceView, Wardrobe } from './Wardrobe'
 import './kit.css'
 import './show.css'
@@ -133,6 +133,7 @@ export function Show() {
     {adding && <div className="drop glass right acts"><PhotoButton className="pill strong" multiple onPhotos={f => { setAdding(false); void data.addPhotos(f, 'owned') }}>Add photos</PhotoButton>
       <button className="pill" onClick={() => { setAdding(false); setDraft({ g: blank('owned'), isNew: true }) }}>Describe one</button></div>}
     {sync.conflicts.length > 0 && <div className="drop glass sheet over"><SyncLine sync={sync} /></div>}
+    {!sync.conflicts.length && !data.asking && <Bare data={data} />}
     {data.asking && <div className="drop glass over"><h2>What is this picture?</h2><div className="acts"><button className="pill strong" onClick={data.asking.look}>Try-on picture</button><button className="pill" onClick={data.asking.piece}>Shop piece</button></div></div>}
 
     <div className="bar">
@@ -152,3 +153,14 @@ export function Show() {
   </div>
 }
 
+/** His photos are not on this device, for example after the browser emptied its storage. Drive usually has them. */
+function Bare({ data: { bare, isDemo, sync } }: { data: Data }) {
+  const [later, setLater] = useState(false), shown = bare > 0 && !isDemo && !later && sync.available && (!sync.on || sync.busy || sync.synced)
+  useEffect(() => { if (shown && !sync.on) sync.warm() }, [shown, sync.on])
+  if (!shown) return null
+  const pieces = bare === 1 ? '1 piece has' : `${bare} pieces have`
+  return <div className="drop glass over" role="alert">{sync.busy ? <><h2>Getting your photos</h2><p>They come from your Google Drive. Keep the app open.</p></>
+    : <><h2>Photos are missing</h2><p>{sync.on ? `${pieces} no photo in any version in Drive. Open the app on your other devices, they may still have them.` : `${pieces} no photo on this device, and sync is off here. If you synced before, your photos are in your Google Drive.`}</p>
+      {sync.problem && <p className="bad">{sync.message}</p>}
+      <div className="acts">{!sync.on && <button className="pill strong" data-own onClick={sync.connect}>Connect Google Drive</button>}<button className="pill" onClick={() => setLater(true)}>{sync.on ? 'OK' : 'Not now'}</button></div></>}</div>
+}

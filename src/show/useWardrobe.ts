@@ -33,6 +33,8 @@ export function useWardrobe(open: { shop: (id?: string) => void; tryOn: (ids: st
   const [has, setHas] = useState<Set<string>>(new Set()), [looks, setLooks] = useState<Look[]>(NONE)
   /** A shared picture that could be either a try-on result or a piece in a shop */
   const [asking, setAsking] = useState<File>()
+  /** Pieces whose photo is not on this device */
+  const [bare, setBare] = useState(0)
   /** What he said about clothes. Kept in a ref too, so two quick answers never lose one */
   const [answers, setAnswers] = useState<Answers>({}), said = useRef<Answers>({})
   const go = useRef(open)
@@ -64,6 +66,13 @@ export function useWardrobe(open: { shop: (id?: string) => void; tryOn: (ids: st
   const reading = useDetails(garments ?? NONE, settings.geminiKey, !!garments && !busy && !sync.busy && (!sync.on || sync.synced),
     (id, details) => save(latest.current.map(g => (g.id === id ? { ...g, details } : g))))
   calm.on = useSyncExternalStore(preparer.subscribe, () => preparer.get().running) || reading.busy
+  useEffect(() => {
+    const ids = (garments ?? NONE).flatMap(g => (g.imageId ? [g.imageId] : []))
+    let live = true
+    // A photo that was just added or arrived may still be on its way into the storage
+    const t = setTimeout(() => void store.absent(ids).then(a => { if (live) setBare(a.length) }, () => undefined), 600)
+    return () => { live = false; clearTimeout(t) }
+  }, [garments, sync.busy])
   const saveQueue = (next: string[]) => { setQueue(next); void store.saveReview(next) }
   const saveSettings = (s: Settings) => { setSettings(s); void store.saveSettings(s) }
 
@@ -150,7 +159,7 @@ export function useWardrobe(open: { shop: (id?: string) => void; tryOn: (ids: st
 
   return {
     loaded, all, owned, candidates, isDemo: all.some(g => isSample(g.id)), settings, saveSettings, has, looks, sync, reading, busy, shopping, error, setError,
-    answers, answer, forget, draft, setDraft, addPhotos, remove, change, put,
+    bare, answers, answer, forget, draft, setDraft, addPhotos, remove, change, put,
     /** Pieces read from photos that he has not checked yet */
     check: { waiting: waiting.length, current, total: review?.total ?? 0, notes: review?.notes ?? {}, start: () => setReview({ total: waiting.length, notes: {} }), later: () => setReview(undefined), done: reviewed },
     asking: asking && { look: () => lookResult(asking), piece: () => shopPiece(asking) },
