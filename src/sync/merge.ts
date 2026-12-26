@@ -9,12 +9,24 @@ export function text(v: unknown): string {
 }
 
 /** Details the app read from the photo by itself. That is not an edit, so it never decides which version wins. */
-type WithDetails = { g?: { details?: string } } | null
-const detailsOf = (v: unknown) => (v as WithDetails)?.g?.details
-const without = (v: unknown) => { const g = (v as WithDetails)?.g; return g ? text({ ...(v as object), g: { ...g, details: undefined } }) : text(v) }
-const withDetails = (e: Entry, other: Entry): Entry => {
-  const d = detailsOf(other.v), g = (e.v as WithDetails)?.g
-  return g && g.details === undefined && d !== undefined ? { ...e, v: { ...(e.v as object), g: { ...g, details: d } } } : e
+interface Value { g?: { details?: string; imageId?: string }; image?: string; ids?: string[]; images?: string[]; names?: object; still?: string; turn?: string; parts?: Record<string, string> }
+const without = (v: unknown) => { const g = (v as Value | null)?.g; return g ? text({ ...(v as object), g: { ...g, details: undefined } }) : text(v) }
+
+/**
+ * Adds what only the other version knows: the details above, and the file of a photo this one should have but could not
+ * find. A device that lost a photo, or could not read it for a moment, must never take it away from the others.
+ */
+export function complete(e: Entry, other: Entry): Entry {
+  const v = e.v as Value | null, o = other.v as Value | null
+  if (!v || !o) return e
+  if (v.g && o.g) {
+    const image = !v.image && v.g.imageId && v.g.imageId === o.g.imageId ? o.image : undefined, details = v.g.details === undefined ? o.g.details : undefined
+    if (!image && details === undefined) return e
+    return { ...e, v: { ...v, ...(image ? { image } : {}), g: details === undefined ? v.g : { ...v.g, details } } }
+  }
+  if (v.ids && o.ids && v.images?.some((r, i) => v.ids![i] && !r)) return { ...e, v: { ...v, images: v.images.map((r, i) => r || o.images?.[o.ids!.indexOf(v.ids![i])] || '') } }
+  if (v.names && o.names && !v.still && o.still) return { ...e, v: { ...o, ...v, still: o.still, ...(o.parts || v.parts ? { parts: { ...o.parts, ...v.parts } } : {}) } }
+  return e
 }
 
 /**
@@ -24,12 +36,11 @@ const withDetails = (e: Entry, other: Entry): Entry => {
 export function merge(here: Entries, there: Entries): { merged: Entries; conflicts: string[] } {
   const merged: Entries = {}, conflicts: string[] = []
   for (const k of new Set([...Object.keys(there), ...Object.keys(here)])) {
-    const a = here[k], b = there[k]
-    if (!a || !b) { merged[k] = a ?? b; continue }
+    if (!here[k] || !there[k]) { merged[k] = here[k] ?? there[k]; continue }
+    const a = complete(here[k], there[k]), b = complete(there[k], here[k])
     if (text(a.v) === text(b.v)) { merged[k] = a.at >= b.at ? a : b; continue }
     if (!a.at && !b.at && without(a.v) !== without(b.v)) conflicts.push(k)
-    const [win, lose] = (a.at !== b.at ? a.at > b.at : text(a.v) > text(b.v)) ? [a, b] : [b, a]
-    merged[k] = withDetails(win, lose)
+    merged[k] = (a.at !== b.at ? a.at > b.at : text(a.v) > text(b.v)) ? a : b
   }
   return { merged, conflicts }
 }

@@ -1,12 +1,35 @@
-import { clear, del, get, keys, set } from 'idb-keyval'
+import { clear, createStore, del, get, keys, set, type UseStore } from 'idb-keyval'
 import type { Garment, Settings } from '../types'
 import type { Answers } from '../agent/taste'
 import { DEFAULT_WEIGHTS } from '../engine/demo'
 import { fromBase64, toBase64 } from '../gemini/client'
 
-// Everything stays in this browser. If storage is blocked, fall back to memory.
+// Everything stays in this browser. Without storage, and for what could not be saved, there is memory until the app closes.
 const mem = new Map<string, unknown>()
-export let persistent = true
+export const persistent = typeof indexedDB !== 'undefined'
+
+const open = () => createStore('keyval-store', 'keyval')
+let link = persistent ? open() : undefined
+/** One more try on a new connection. The browser may close the old one, and then everything fails until a restart. */
+async function tried<T>(job: (s: UseStore) => Promise<T>): Promise<T> {
+  const first = link!
+  try { return await job(first) } catch (e) {
+    if ((e as Error)?.name === 'QuotaExceededError') throw e
+    if (link === first) link = open()
+    return job(link!)
+  }
+}
+
+/** The storage does not answer. That is not the same as "nothing there", so nothing may be decided from it. */
+export class StorageDown extends Error {
+  constructor() { super('This device cannot read its storage right now. Close the app completely and open it again.') }
+}
+/** Things the browser lists but can no longer give back. Missing, yet never deleted by him. */
+const damaged = new Set<string>()
+
+const worried = new Set<(message: string) => void>()
+/** Tells when something could not be saved. */
+export const onTrouble = (f: (message: string) => void) => { worried.add(f); return () => { worried.delete(f) } }
 
 /** Called with the key of anything saved or deleted. Sync listens here. */
 const listeners = new Set<(key: string) => void>()
@@ -27,12 +50,18 @@ const onlyRead = (now: Garment, before?: Garment) => !!before && before.details 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 async function read<T>(k: string): Promise<T | undefined> {
-  if (mem.has(k)) return mem.get(k) as T
-  try { return await get<T>(k) } catch { persistent = false; return undefined }
+  if (!link || mem.has(k)) return mem.get(k) as T
+  try { const v = await tried(s => get<T>(k, s)); damaged.delete(k); return v } catch {
+    try { await tried(s => keys(s)) } catch { throw new StorageDown() }
+    damaged.add(k)
+  }
 }
 async function write(k: string, v: unknown) {
   if (!k.startsWith('sync:')) changed(k)
-  if (persistent) try { await set(k, v); return } catch { persistent = false }
+  if (link) try { await tried(s => set(k, v, s)); mem.delete(k); damaged.delete(k); return } catch (e) {
+    const full = (e as Error)?.name === 'QuotaExceededError'
+    worried.forEach(f => f(full ? 'This device is full, so the last change is not saved. Free some space, then try again.' : 'The last change is not saved. Close the app completely and open it again.'))
+  }
   mem.set(k, v)
 }
 
@@ -81,15 +110,19 @@ export const store = {
   /** Ids of imported pieces still waiting to be checked. */
   review: async () => (await read<string[]>('review')) ?? [],
   saveReview: (ids: string[]) => write('review', ids),
-  blob: (id: string) => read<Blob>(id),
+  /** Undefined when it is not there or cannot be read. Good for showing, not for deciding what changed */
+  blob: (id: string) => read<Blob>(id).catch(() => undefined),
+  /** Same, but throws StorageDown when the storage does not answer. For everything that is compared, sent or written back */
+  sure: (id: string) => read<Blob>(id),
+  damaged: (id: string) => damaged.has(id),
   /** Saved try-on pictures and clips ("look:" keys) and the list that names them ("tryon:looks"). */
   async looks(): Promise<string[]> {
     let saved: IDBValidKey[] = []
-    try { saved = await keys() } catch { /* memory only */ }
+    if (link) try { saved = await tried(s => keys(s)) } catch { /* memory only */ }
     return [...new Set([...saved.map(String), ...mem.keys()])].filter(k => k.startsWith('look:') || k === 'tryon:looks')
   },
   async saveBlob(blob: Blob, id = `img:${uid()}`) { await write(id, blob); return id },
-  async removeBlob(id: string) { changed(id); mem.delete(id); try { await del(id) } catch { /* memory only */ } },
+  async removeBlob(id: string) { changed(id); mem.delete(id); damaged.delete(id); if (link) try { await tried(s => del(id, s)) } catch { /* it stays, and does no harm */ } },
 }
 
 /** One JSON file with every garment, photo, try-on picture and clip. The API key is left out. */
@@ -115,4 +148,4 @@ export async function importBackup(file: Blob, keepKey: string): Promise<{ garme
   return { garments: d.garments, settings }
 }
 
-export async function wipe() { mem.clear(); try { await clear() } catch { /* memory only */ } }
+export async function wipe() { mem.clear(); damaged.clear(); if (link) try { await clear() } catch { /* memory only */ } }

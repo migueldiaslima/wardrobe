@@ -31,7 +31,8 @@ const PATIENCE = 30 * 60_000
 const SHARP = 2752
 
 export async function readNote<T>(key: string): Promise<T | undefined> {
-  const b = await store.blob(key)
+  // Often read to be changed and written back, so a storage that does not answer must not look like an empty list
+  const b = await store.sure(key)
   return b ? JSON.parse(await b.text()) : undefined
 }
 export const writeNote = (key: string, v: unknown) => store.saveBlob(new Blob([JSON.stringify(v)], { type: 'application/json' }), key)
@@ -46,7 +47,13 @@ function parse(key: string): Pick<Look, 'key' | 'ids' | 'people'> | undefined {
 }
 
 export type LookIndex = Record<string, { names: Names; at: number }>
-export const readIndex = async (): Promise<LookIndex> => (await readNote<LookIndex>(INDEX)) ?? {}
+/** False when the list cannot be read any more. What it leaves out was not deleted then */
+export const indexIsWhole = () => !store.damaged(INDEX)
+export const readIndex = async (): Promise<LookIndex> => {
+  const saved = await readNote<LookIndex>(INDEX)
+  if (saved || indexIsWhole()) return saved ?? {}
+  return Object.fromEntries((await store.looks()).filter(k => parse(k)).map(k => [k, { names: {}, at: 0 }]))
+}
 /** One change at a time, on the newest version: the preparation list and a sync may both be saving. */
 let turnToWrite: Promise<unknown> = Promise.resolve()
 export function changeIndex(f: (now: LookIndex) => LookIndex): Promise<void> {

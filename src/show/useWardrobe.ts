@@ -3,7 +3,7 @@ import type { Garment, Settings } from '../types'
 import type { Answer, Answers } from '../agent/taste'
 import { DEMO, DEMO_CANDIDATES } from '../engine/demo'
 import { takeShared } from '../store/share'
-import { DEFAULT_SETTINGS, isSample, onStoreChange, store, uid } from '../store/store'
+import { DEFAULT_SETTINGS, isSample, onStoreChange, onTrouble, store, uid } from '../store/store'
 import { calm, useSync } from '../sync/useSync'
 import { savedLooks, receiveLook, waitingLook, type Look } from '../tryon/looks'
 import { preparer } from '../tryon/prepare'
@@ -42,6 +42,9 @@ export function useWardrobe(open: { shop: (id?: string) => void; tryOn: (ids: st
   const save = (next: Garment[]) => { show(next); void store.saveGarments(next) }
   useEffect(() => {
     void Promise.all([store.garments(), store.settings(), store.review()]).then(([g, s, q]) => { setSettings(s); setQueue(q); show(g ?? [...DEMO, ...DEMO_CANDIDATES]) })
+      // Not the sample wardrobe: his own is there and only cannot be read now
+      .catch(e => setError((e as Error).message))
+    const quiet = onTrouble(setError)
     let live = true, timer = 0
     const load = () => void Promise.all([store.looks(), savedLooks()]).then(([keys, l]) => { if (live) { setHas(new Set(keys)); setLooks(l) } })
     load()
@@ -51,10 +54,10 @@ export function useWardrobe(open: { shop: (id?: string) => void; tryOn: (ids: st
       let news = false
       for (const [k, a] of Object.entries(t)) if (!next[k] || a.at > next[k].at) { next[k] = a; news = true }
       if (live && news) setAnswers(said.current = next)
-    })
+    }, () => undefined)
     hear()
     const off = onStoreChange(key => { if (key === 'taste') setTimeout(hear, 50); if (/^(look:|tryon:looks)/.test(key)) timer ||= window.setTimeout(() => { timer = 0; load() }, 400) })
-    return () => { live = false; off(); clearTimeout(timer) }
+    return () => { live = false; off(); quiet(); clearTimeout(timer) }
   }, [])
 
   const sync = useSync(!!garments, (g, s) => { setSettings(s); if (g) show(g) })

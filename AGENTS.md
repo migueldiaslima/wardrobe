@@ -32,6 +32,7 @@ The interactive model (round 2) has its own plan and owners: `briefs/turn-plan.m
 - What each device spent this month does sync, one entry per device written only by that device. The monthly limit is checked against the total.
 - Details the app reads by itself get no edit time, so they never win over an edit from another device.
 - A look made while a sync runs is left alone by that sync.
+- "Could not be read" is never "not there". What is compared, sent or written back is read with `store.sure`, which throws when the storage does not answer. A device that misses a photo never takes it from the others (`complete` in `merge.ts`), and a lost one is looked up in the older versions (`mend` in `sync.ts`).
 - Buttons that open a picker, the share menu or the clipboard carry `data-own`, so the first tap is not used for the sync.
 
 ## Rules

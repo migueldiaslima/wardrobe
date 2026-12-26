@@ -275,6 +275,58 @@ describe('sync between two devices', () => {
     expect(await (await phone.store.blob('img:a'))!.text()).toBe('tee')
   })
 
+  describe('when a device cannot read its photos', () => {
+    const look = 'look:v2:img:me:a+b', state = async () => JSON.parse(await drive.filter(f => f.name === 'state.json').at(-1)!.body.text()).entries
+    /** Pieces from before sync existed, so without edit times, a photo of him and a look */
+    async function full() {
+      const d = await device()
+      for (const k of ['a', 'b', 'me']) await d.store.saveBlob(pic(k), `img:${k}`)
+      await legacy(d, [g('a', 'a', { imageId: 'img:a' }), g('b', 'b', { imageId: 'img:b' })])
+      await d.store.saveSettings({ ...d.store.snapshot().settings, personImageIds: ['img:me'] })
+      await d.looks.keepStill(pic('look'), look, { a: 'Tee' }); await d.sync(); await tick()
+      return d
+    }
+    const forget = async (d: Awaited<ReturnType<typeof device>>) => { for (const k of ['img:a', 'img:b', 'img:me']) await d.store.removeBlob(k); await d.store.saveNote('sync:base', undefined) }
+
+    it('keeps the photos in Drive, asks nothing and gets them back', async () => {
+      const phone = await full(); await forget(phone); await phone.store.saveGarments([...phone.store.snapshot().garments, g('new')])
+      expect(await phone.sync()).toMatchObject({ lost: 0 })
+      expect((await state()).a.v.image).toMatch(/image\/jpeg$/)
+      for (const k of ['a', 'b', 'me']) expect(await (await phone.store.blob(`img:${k}`))!.text()).toBe(k)
+    })
+    /** What the app did until 26 Dec 2026: it sent the pieces without their photos */
+    async function harm() {
+      const e = await state(); for (const k of ['a', 'b']) { delete e[k].v.image; e[k].at = Date.now() } e['set:people'].v.images = ['']
+      drive.push({ id: `f${++n}`, name: 'state.json', createdTime: new Date(clock += 1000).toISOString(), body: new Blob([JSON.stringify({ version: 3, entries: e })]) })
+    }
+    it('finds photos that an older app dropped in the older versions', async () => {
+      const phone = await full(); await harm(); await forget(phone)
+      await phone.store.saveGarments([...phone.store.snapshot().garments, g('new')])
+      expect(await phone.sync()).toMatchObject({ lost: 0 })
+      for (const k of ['a', 'b', 'me']) expect(await (await phone.store.blob(`img:${k}`))!.text()).toBe(k)
+      expect(phone.names()).toEqual(['a', 'b', 'new']); expect((await state()).b.v.image).toBeTruthy(); expect(await phone.pending()).toBe(false)
+    })
+    it('takes them from another device when Drive has none left', async () => {
+      const phone = await full(), tablet = await device(); await tablet.sync(); await harm()
+      drive = drive.filter(f => f.name === 'state.json').slice(-1); await forget(phone)
+      expect(await phone.sync()).toMatchObject({ lost: 3 })
+      vi.resetModules(); await tablet.sync(); expect(await phone.sync()).toMatchObject({ lost: 0 })
+      for (const k of ['a', 'b', 'me']) expect(await (await phone.store.blob(`img:${k}`))!.text()).toBe(k)
+    })
+    it('sends nothing while the storage does not answer', async () => {
+      const phone = await full(), before = drive.length, { StorageDown } = await import('../store/store')
+      phone.store.sure = async () => { throw new StorageDown() }
+      await phone.store.saveGarments([...phone.store.snapshot().garments, g('new')])
+      await expect(phone.sync()).rejects.toThrow('cannot read its storage'); expect(drive).toHaveLength(before)
+    })
+    it('does not take a list of looks it cannot read for deleted looks', async () => {
+      const phone = await full(), sure = phone.store.sure
+      phone.store.sure = async id => (id === 'tryon:looks' ? undefined : sure(id)); phone.store.damaged = id => id === 'tryon:looks'
+      await phone.store.saveGarments([...phone.store.snapshot().garments, g('new')]); await phone.sync()
+      expect((await state())[look].v.names).toEqual({ a: 'Tee' })
+    })
+  })
+
   it('removes a deleted look everywhere', async () => {
     const k = 'look:v1:1K:img:me:a'
     const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.looks.keepStill(pic('x'), k, {}); await phone.sync()

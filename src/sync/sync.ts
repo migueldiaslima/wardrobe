@@ -1,12 +1,12 @@
 import type { Garment, PersonRole, Settings } from '../types'
 import type { Answer, Answers } from '../agent/taste'
 import { PEOPLE, WEIGHTS, isSample, onStoreChange, store, uid, type Stamps } from '../store/store'
-import { changeIndex, readIndex, type LookIndex, type Names } from '../tryon/looks'
+import { changeIndex, indexIsWhole, readIndex, type LookIndex, type Names } from '../tryon/looks'
 import { PARTS } from '../tryon/parts'
-import { ledger, saveOtherLedgers, type Ledger } from '../tryon/spend'
+import { ledger, restoreLedger, saveOtherLedgers, type Ledger } from '../tryon/spend'
 import { cutFile, shareCuts, stillUsed } from './cuts'
 import { download, list, remove, upload, type RemoteFile } from './drive'
-import { equal, merge, text, type Entries } from './merge'
+import { complete, equal, merge, text, type Entries, type Entry } from './merge'
 
 // In Drive: every photo and clip once, named by its fingerprint, plus "state.json" files that say what belongs where.
 // Each change adds a new state.json, so older versions stay available for a while.
@@ -31,7 +31,8 @@ async function spendKey(): Promise<string> {
 }
 
 export type Side = 'here' | 'drive'
-export type Outcome = { garments?: Garment[]; settings: Settings } | { conflicts: string[] }
+/** lost: photos that should be there, and that no device has sent so far */
+export type Outcome = { garments?: Garment[]; settings: Settings; lost?: number } | { conflicts: string[] }
 
 async function fingerprint(b: Blob): Promise<Ref> {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))
@@ -53,10 +54,12 @@ onStoreChange(key => {
 })
 async function loadPrints() { prints ??= new Map(Object.entries((await store.note<Record<string, Print>>('sync:prints')) ?? {})) }
 async function savePrints() { if (dirty && prints) { dirty = false; await store.saveNote('sync:prints', Object.fromEntries(prints)) } }
-async function printOf(key: string, b: Blob): Promise<Ref> {
+/** Undefined for a photo the browser lists but can no longer open. */
+async function printOf(key: string, b: Blob): Promise<Ref | undefined> {
   const known = prints?.get(key)
-  if (known?.size === b.size && known.ref.endsWith('|' + b.type)) return known.ref
-  const ref = await fingerprint(b)
+  if (known?.size === b.size && known.ref.endsWith('|' + b.type)) return b.slice(0, 1).arrayBuffer().then(() => known.ref, () => undefined)
+  const ref = await fingerprint(b).catch(() => undefined)
+  if (!ref) return
   prints?.set(key, { size: b.size, ref }); dirty = true
   return ref
 }
@@ -84,25 +87,31 @@ async function local(base: Entries): Promise<Entries> {
   // A photo that is missing here keeps its known fingerprint, so one device cannot erase it for the others
   const ref = async (key?: string): Promise<Ref | undefined> => {
     if (!key) return
-    const b = await store.blob(key)
-    return b ? printOf(key, b) : known.get(key)
+    const b = await store.sure(key)
+    return (b && await printOf(key, b)) ?? known.get(key)
   }
   const at = (k: string) => stamps[k] ?? 0
   const out: Entries = {}
   for (const g of garments) if (!isSample(g.id)) out[g.id] = { v: JSON.parse(JSON.stringify({ g, image: await ref(g.imageId) })), at: at(g.id) }
-  for (const k of Object.keys(stamps)) if (!out[k] && !k.startsWith('set:')) out[k] = { v: null, at: stamps[k] }
+  if (!store.damaged('garments')) for (const k of Object.keys(stamps)) if (!out[k] && !k.startsWith('set:')) out[k] = { v: null, at: stamps[k] }
   if (at(WEIGHTS)) out[WEIGHTS] = { v: settings.weights, at: at(WEIGHTS) }
   if (settings.personImageIds.length || at(PEOPLE)) {
     const images = await Promise.all(settings.personImageIds.map(async id => (await ref(id)) ?? ''))
     out[PEOPLE] = { v: JSON.parse(JSON.stringify({ ids: settings.personImageIds, images, roles: settings.personRoles })), at: at(PEOPLE) }
   }
-  const index = await readIndex()
-  for (const [k, { names, at: made }] of Object.entries(index)) {
+  // Without a readable list nothing can be said about the looks here, so what the last sync agreed on stays
+  const index = await readIndex(), whole = indexIsWhole()
+  for (const [k, { names, at: made }] of whole ? Object.entries(index) : []) {
     const parts: Record<string, Ref> = {}
-    for (const p of PARTS) { const b = await store.blob(`${k}:${p}`); if (b) parts[p] = await printOf(`${k}:${p}`, b) }
+    for (const p of PARTS) {
+      const key = `${k}:${p}`, b = await store.sure(key), r = b ? (await printOf(key, b)) ?? known.get(key) : store.damaged(key) ? known.get(key) : undefined
+      if (r) parts[p] = r
+    }
     // A clip alone is written the version 1 way, so looks from before do not count as changed
     const { turn, ...more } = parts
-    const v = JSON.parse(JSON.stringify({ names, made, still: await ref(k), turn, parts: Object.keys(more).length ? more : undefined }))
+    const still = await ref(k)
+    if (!still && !Object.keys(parts).length) continue
+    const v = JSON.parse(JSON.stringify({ names, made, still, turn, parts: Object.keys(more).length ? more : undefined }))
     out[k] = { v, at: base[k] && text(base[k].v) === text(v) ? base[k].at : Date.now() }
   }
   for (const [k, a] of Object.entries(await store.taste())) out[TASTE + k] = { v: JSON.parse(JSON.stringify(a)), at: a.at }
@@ -110,7 +119,7 @@ async function local(base: Entries): Promise<Entries> {
   if (Object.keys(mineSpent).length) out[me] = { v: mineSpent, at: base[me] && text(base[me].v) === text(mineSpent) ? base[me].at : Date.now() }
   for (const [k, e] of Object.entries(base)) if (k.startsWith(SPEND) && !out[k]) out[k] = e
   await savePrints()
-  for (const [k, e] of Object.entries(base)) if (k.startsWith('look:') && !out[k]) out[k] = e.v ? { v: null, at: Date.now() } : e
+  for (const [k, e] of Object.entries(base)) if (k.startsWith('look:') && !out[k]) out[k] = e.v && whole && !index[k] ? { v: null, at: Date.now() } : e
   return out
 }
 
@@ -142,7 +151,7 @@ export function retained(all: RemoteFile[], now = Date.now()): RemoteFile[] {
 async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<{ garments?: Garment[]; settings: Settings }> {
   await each(files(entries), async ([key, ref]) => {
     if (touched.has(lookOf(key))) return
-    const have = await store.blob(key)
+    const have = await store.sure(key)
     if (have && (await printOf(key, have)) === ref) return
     const f = there.get(nameOf(ref))
     if (!f) return
@@ -161,7 +170,7 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
       for (const p of PARTS) if (!parts[p] && (await store.blob(`${k}:${p}`)) && !touched.has(k)) await own(() => store.removeBlob(`${k}:${p}`))
       continue
     }
-    if (k.startsWith(SPEND)) { if (v && k !== me) others[k.slice(SPEND.length)] = v as Ledger; continue }
+    if (k.startsWith(SPEND)) { if (v && k !== me) others[k.slice(SPEND.length)] = v as Ledger; else if (v) await restoreLedger(v as Ledger); continue }
     if (k.startsWith(TASTE)) { if (v) said[k.slice(TASTE.length)] = v as Answer; continue }
     // Edited here while the sync was running: that edit stays and goes up next time
     const mine = stamps[k] ?? 0
@@ -192,14 +201,47 @@ async function apply(entries: Entries, there: Map<string, RemoteFile>): Promise<
   return { garments: list, settings: out }
 }
 
+/** Entries that should have a photo and name no file for it. */
+const lacking = (entries: Entries): string[] => Object.entries(entries).filter(([k, { v }]) => {
+  if (!v || k === WEIGHTS || k.startsWith(SPEND) || k.startsWith(TASTE)) return false
+  if (k === PEOPLE) return (v as PeopleValue).ids.some((_, i) => !(v as PeopleValue).images[i])
+  return k.startsWith('look:') ? !(v as LookValue).still : !!(v as GarmentValue).g.imageId && !(v as GarmentValue).image
+}).map(([k]) => k)
+
+/** The entry with only those files that are still in Drive. */
+function present({ v, at }: Entry, there: Set<string>): Entry {
+  const ok = (r?: Ref) => (r && there.has(nameOf(r)) ? r : undefined), x = v as (GarmentValue & PeopleValue & LookValue) | null
+  if (!x) return { v, at }
+  return { at, v: { ...x, ...(x.image ? { image: ok(x.image) } : {}), ...(x.images ? { images: x.images.map(r => ok(r) ?? '') } : {}), ...(x.still ? { still: ok(x.still) } : {}), ...(x.turn ? { turn: ok(x.turn) } : {}),
+    ...(x.parts ? { parts: Object.fromEntries(Object.entries(x.parts).filter(([, r]) => ok(r))) } : {}) } }
+}
+
+let sought = ''
+/** A photo that got lost on the way is looked up in the older versions, newest first. Returns how many stay lost. */
+async function mend(entries: Entries, all: RemoteFile[]): Promise<number> {
+  let gone = lacking(entries)
+  const old = states(all), what = [old[0]?.id, ...gone].join()
+  if (!gone.length || what === sought) return gone.length
+  const there = new Set(all.map(f => f.name))
+  for (const f of old) {
+    const then = await readState(f)
+    for (const k of gone) if (then[k]) entries[k] = JSON.parse(JSON.stringify(complete(entries[k], present(then[k], there))))
+    gone = lacking(entries)
+    if (!gone.length) break
+  }
+  // Nothing new to find until another device sends something
+  if (gone.length) sought = what
+  return gone.length
+}
+
 let tidied = false
 
 async function push(entries: Entries, all: RemoteFile[]): Promise<void> {
   const there = new Map(all.map(f => [f.name, f]))
   const missing = new Map(files(entries).filter(([, r]) => !there.has(nameOf(r))).map(([key, r]) => [r, key]))
   await each([...missing], async ([ref, key]) => {
-    const b = await store.blob(key)
-    if (b && (await fingerprint(b)) === ref) await upload(nameOf(ref), b)
+    const b = await store.sure(key)
+    if (b && (await fingerprint(b).catch(() => '')) === ref) await upload(nameOf(ref), b)
   })
   // The first answer raises the version, so a device that is not updated yet keeps syncing until then
   const state: State = { version: Object.keys(entries).some(k => k.startsWith(TASTE)) ? 4 : 3, entries }
@@ -243,11 +285,12 @@ export async function sync(choice?: Side): Promise<Outcome> {
     if (!choice) return { conflicts: conflicts.map(k => (k === PEOPLE ? 'Photos of you' : (here[k].v as GarmentValue).g.name)) }
     for (const k of conflicts) merged[k] = { v: (choice === 'here' ? here : remote)[k].v, at: Date.now() }
   }
+  const lost = await mend(merged, all)
   const result = await apply(merged, there)
   if (!newest || !equal(merged, remote)) await push(merged, all)
   await store.saveNote('sync:base', merged)
   follow(merged, all)
-  return result
+  return { ...result, lost }
 }
 
 /** Is there something here that the last sync did not include? */

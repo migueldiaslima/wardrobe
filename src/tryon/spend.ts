@@ -23,7 +23,7 @@ export const stops = (e: unknown) => e instanceof Stop || (e instanceof GeminiEr
 
 const month = (now: number) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 async function read<T>(key: string): Promise<Record<string, T>> {
-  const b = await store.blob(key)
+  const b = await store.sure(key)
   return b ? JSON.parse(await b.text()) : {}
 }
 const write = (key: string, v: unknown) => store.saveBlob(new Blob([JSON.stringify(v)], { type: 'application/json' }), key)
@@ -34,6 +34,8 @@ export const otherLedgers = (): Promise<Record<string, Ledger>> => read<Ledger>(
 export async function saveOtherLedgers(all: Record<string, Ledger>): Promise<void> {
   if (JSON.stringify(all) !== JSON.stringify(await otherLedgers())) await write(OTHERS, all)
 }
+/** Takes back what this device spent from Drive, when it no longer knows. */
+export async function restoreLedger(mine: Ledger): Promise<void> { if (!Object.keys(await ledger()).length) await write(LEDGER, mine) }
 async function book(at: number, usd: number): Promise<void> {
   const all = await ledger(), m = month(at)
   await write(LEDGER, { ...all, [m]: Math.max(0, (all[m] ?? 0) + usd) })

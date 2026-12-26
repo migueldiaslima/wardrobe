@@ -29,17 +29,19 @@ const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute:
 
 export function useSync(ready: boolean, adopted: (garments: Garment[] | undefined, settings: Settings) => void) {
   const [state, set] = useState<SyncState>({ available: !!CLIENT_ID && persistent, on: false, busy: false, synced: false, sharing: 0, message: '', problem: false, conflicts: [] })
-  const live = useRef({ on: false, busy: false, signing: false, changed: false, asking: false, pauseUntil: 0, last: 0, timer: 0 })
+  const live = useRef({ on: false, busy: false, signing: false, changed: false, asking: false, lost: 0, pauseUntil: 0, last: 0, timer: 0 })
   const take = useRef(adopted)
   take.current = adopted
   const patch = (p: Partial<SyncState>) => set(s => ({ ...s, ...p }))
+
+  const done = () => { const n = live.current.lost; return `Synced at ${clock()}${n ? `. ${n} ${n === 1 ? 'photo is' : 'photos are'} missing, open the app on your other devices` : ''}` }
 
   const finish = (o: Outcome): boolean => {
     if ('conflicts' in o) { live.current.asking = true; patch({ conflicts: o.conflicts, message: '' }); return false }
     live.current.asking = false
     take.current(o.garments, o.settings)
-    live.current.last = Date.now()
-    patch({ synced: true, conflicts: [], message: `Synced at ${clock()}`, problem: false })
+    live.current.last = Date.now(); live.current.lost = o.lost ?? 0
+    patch({ synced: true, conflicts: [], message: done(), problem: false })
     return true
   }
 
@@ -94,7 +96,7 @@ export function useSync(ready: boolean, adopted: (garments: Garment[] | undefine
       patch({ on: !!on, message: on ? 'Syncs on your first tap' : '' })
       if (on) prepare().catch(() => undefined)
     })
-    cuts.tell = left => { if (!gone) patch({ sharing: left, ...(live.current.busy || left < 0 ? {} : { message: left ? `Synced. ${left} cutouts to go` : `Synced at ${clock()}` }) }) }
+    cuts.tell = left => { if (!gone) patch({ sharing: left, ...(live.current.busy || left < 0 ? {} : { message: left ? `Synced. ${left} cutouts to go` : done() }) }) }
     // Google opens its window only from a tap, so the first tap anywhere starts the sync
     const onTap = (e: MouseEvent) => {
       const l = live.current
