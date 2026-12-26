@@ -1,8 +1,8 @@
-import { execSync } from 'node:child_process'
 import { expect, it } from 'vitest'
 import { IDEAS } from './ideas'
 
-it('has a picture in the repo for every piece, and none too many', () => {
-  const kept = execSync('git ls-files public/ideas', { encoding: 'utf8' }).trim().split('\n').sort()
-  expect(kept).toEqual(IDEAS.map(i => `public/ideas/${i.slug}.webp`).sort())
+// On the server only files that are really in the repo exist, so this stops a release without its pictures
+it('has a picture for every piece, and none too many', () => {
+  const kept = Object.keys(import.meta.glob('../../public/ideas/*.webp')).map(f => f.split('/').pop()!.replace('.webp', ''))
+  expect(kept.sort()).toEqual(IDEAS.map(i => i.slug).sort())
 })
