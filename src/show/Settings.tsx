@@ -76,8 +76,9 @@ export function Settings({ data, cuts, status, flow, go }: { data: Data; cuts: C
       <section className="panel"><h2>City for the forecast</h2><p>Decides whether a day is cold or warm.</p><CityField key={settings.city?.name ?? ''} city={settings.city} set={city => save({ ...settings, city })} />
         <p className="fine">Only the city is sent. Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a></p></section>
       <section className="panel"><h2>Your week</h2><p>Days per week. This decides what you see on a weekday and which purchases count most.</p>
-        {OCCASIONS.map(o => <label className="slide" key={o}><span>{OCC[o]}</span>
-          <input id={`w-${o}`} type="range" min="0" max="7" value={settings.weights[o]} onChange={e => save({ ...settings, weights: { ...settings.weights, [o]: +e.target.value } })} /><output>{settings.weights[o]}</output></label>)}</section>
+        {/* Buttons, not sliders: a slider jumps when the finger only wants to scroll */}
+        {OCCASIONS.map(o => { const n = settings.weights[o], set = (v: number) => save({ ...settings, weights: { ...settings.weights, [o]: v } }); return <div className="step" key={o} role="group" aria-label={`${OCC[o]}, days per week`}><span>{OCC[o]}</span>
+          <button id={`w-${o}-less`} aria-label={`${OCC[o]}: one day less`} disabled={n <= 0} onClick={() => set(n - 1)}>-</button><output>{n}</output><button id={`w-${o}-more`} aria-label={`${OCC[o]}: one day more`} disabled={n >= 7} onClick={() => set(n + 1)}>+</button></div> })}</section>
       <section className="panel"><h2>Photos of outfits</h2><p>{looks.length ? `${looks.length} outfits have a photo of you.` : 'No outfit has a photo of you yet.'}</p>
         <div className="row"><button className="main" onClick={() => go('photos')}>Make photos</button><button onClick={() => go('tryon')}>Try on one outfit</button></div></section>
       <section className="panel"><h2>Photos of you</h2><PeoplePhotos settings={settings} save={save} /></section>
