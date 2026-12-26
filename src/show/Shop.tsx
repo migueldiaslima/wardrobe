@@ -1,20 +1,21 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import type { Garment, Outfit } from '../types'
-import { differentText, evaluatePurchase, finished, suggest, varied } from '../engine/engine'
+import type { Idea } from '../agent/ideas'
+import { evaluatePurchase, finished, suggest, varied } from '../engine/engine'
 import type { Look } from '../tryon/looks'
 import { Compare } from '../ui/Compare'
-import { GarmentArt } from '../ui/GarmentArt'
-import { SureButton, cap } from '../ui/parts'
+import { SureButton } from '../ui/parts'
 import { Mast, Meter, OnRing, PhotoButton, Piece, useWindow } from './bits'
 import { Page } from './Page'
 import { whole } from './plan'
+import { useAdvice } from './useAdvice'
 import type { Data } from './useWardrobe'
 
 const WORD = { buy: 'Buy it', maybe: 'Maybe', skip: 'Skip it' }
 
-export function Shop({ data, urls, onOpen, onNew, onCompare }: { data: Data; urls: Map<string, string>; onOpen: (id: string) => void; onNew: () => void; onCompare: () => void }) {
-  const { owned, candidates, settings } = data, { H } = useWindow()
-  const next = useMemo(() => suggest(owned, settings.weights), [owned, settings.weights])
+export function Shop({ data, urls, onOpen, onIdea, onNew, onCompare }: { data: Data; urls: Map<string, string>; onOpen: (id: string) => void; onIdea: (id: string) => void; onNew: () => void; onCompare: () => void }) {
+  const { candidates } = data, { H } = useWindow(), { made } = useAdvice(data)
+  const next = made?.pick ? [made.pick, made.surprise, ...made.more].filter(a => !!a) : []
   const add = (f: FileList | null) => void data.addPhotos(f, 'candidate')
   return <Page at="shop">
     <header className="head shop"><Mast most={H * 0.3}>Buy it?</Mast><h1 className="sr">Should I buy it?</h1></header>
@@ -23,34 +24,46 @@ export function Shop({ data, urls, onOpen, onNew, onCompare }: { data: Data; url
     <div className="acts centre"><button className="pill glass" onClick={onNew}>Describe it</button>{candidates.length > 1 && <button className="pill glass" onClick={onCompare}>Compare</button>}</div>
     {candidates.length > 0 && <section className="rail seen"><h2>You looked at <span>{candidates.length}</span></h2>
       <div className="rack">{candidates.map(g => <button key={g.id} onClick={() => onOpen(g.id)}><Piece g={g} urls={urls} /><b>{g.name}</b></button>)}</div></section>}
-    {next.length > 0 ? <section className="rail"><h2>Worth looking for</h2>
-      <div className="rack wants">{next.map(s => <div className="want" key={s.label}><GarmentArt g={s.candidate} /><b>{cap(s.label)}</b>
-        <span>{s.need ? `Newly covers ${s.need.fresh} of ${s.need.total} winter outfits` : `${Math.round(s.different) ? cap(differentText(s.different)).replace('clearly different', 'more') : 'A little more variety'}, mostly ${s.helps}`}</span></div>)}</div></section>
-      : <p className="tell pad">Add a few tops, bottoms and shoes in Wardrobe first. Then this page tells you what is worth buying.</p>}
+    {next.length > 0 ? <section className="rail seen"><h2>Worth looking for</h2><Ideas of={next.map(a => a.idea)} onOpen={onIdea} /></section>
+      : made && <p className="tell pad">Add a few tops, bottoms and shoes in Wardrobe first. Then this page tells you what is worth buying.</p>}
   </Page>
 }
 
+/** Pieces from the catalogue in a row, with what they usually cost. */
+export function Ideas({ of, onOpen }: { of: Idea[]; onOpen: (id: string) => void }) {
+  return <div className="rack">{of.map(i => <button key={i.id} onClick={() => onOpen(i.id)}><Piece g={i} urls={NONE} /><b>{i.name}</b><small>{euros(i.cost)}</small></button>)}</div>
+}
+export const euros = ([a, b]: [number, number]) => `${a} to ${b}\u00a0€`
+const NONE = new Map<string, string>()
+
 /** An outfit laid out flat, from the cutouts. */
-function Lay({ o, urls, mark }: { o: Outfit; urls: Map<string, string>; mark: string }) {
+export function Lay({ o, urls, mark }: { o: Outfit; urls: Map<string, string>; mark: string }) {
   return <figure className="lay"><div>{o.items.map(g => <span key={g.id} data-slot={g.slot} data-n={o.items.filter(x => x.slot !== 'bottom' && x.slot !== 'shoes').findIndex(x => x === g)}><Piece g={g} urls={urls} /></span>)}</div>
     <figcaption>{o.items.filter(g => g.id !== mark).map(g => g.name).join(', ')}</figcaption></figure>
+}
+
+/** The same room as on the Today screen: something stands on the ring, the word behind it. */
+export function useRoom() {
+  const { W, H } = useWindow(), wide = W > H * 1.1, big = W >= 760
+  const F = H - (wide ? 150 : big ? 400 : 358), fh = Math.max(120, Math.min(F - (big ? 150 : 122), W * 1.2)), fw = (fh * 800) / 1776, half = (wide ? W * 0.54 : W) / 2
+  return { style: { '--floor': `${F}px`, '--fh': `${fh}px`, '--fw': `${fw}px` } as Record<`--${string}`, string>, F, fh, half, pad: wide ? W - half * 2 + 60 : undefined }
+}
+export function Room({ room: { F, fh, half, pad }, word, children }: { room: ReturnType<typeof useRoom>; word: string; children: ReactNode }) {
+  return <div className="room"><Mast most={F * 0.4} pad={pad}>{word}</Mast><OnRing rx={fh * 0.27} ry={fh * 0.054} x={half} y={F - fh * 0.012} tall={fh}>{children}</OnRing></div>
 }
 
 export function Verdict({ data, g, look, urls, onBought, onDrop, onTry }: {
   data: Data; g: Garment; /** A photo of him with it */ look?: Look; urls: Map<string, string>; onBought: () => void; onDrop: () => void; onTry: (ids: string[]) => void
 }) {
-  const { owned, settings } = data, { W, H } = useWindow(), wide = W > H * 1.1, big = W >= 760
+  const { owned, settings } = data, room = useRoom()
   const r = useMemo(() => evaluatePurchase(owned, g, settings.weights), [owned, g, settings.weights])
   const best = useMemo(() => suggest(owned, settings.weights)[0], [owned, settings.weights])
   const shown = useMemo(() => varied(r.newOutfits, 12).map(o => finished(o, owned)), [r, owned])
   const me = look && urls.get(look.key), share = Math.round(Math.min(1, r.efficiency) * 100)
-  // The same room as on the Today screen: he stands on the ring, the word behind him
-  const F = H - (wide ? 150 : big ? 400 : 358), fh = Math.max(120, Math.min(F - (big ? 150 : 122), W * 1.2)), fw = (fh * 800) / 1776, half = (wide ? W * 0.54 : W) / 2
-  return <Page at={`verdict ${g.id}`} className={`verdict ${r.verdict}`} style={{ '--floor': `${F}px`, '--fh': `${fh}px`, '--fw': `${fw}px` }}>
-    <div className="room"><Mast most={F * 0.4} pad={wide ? W - half * 2 + 60 : undefined}>{WORD[r.verdict]}</Mast>
-      <OnRing rx={fh * 0.27} ry={fh * 0.054} x={half} y={F - fh * 0.012} tall={fh}>
-        <div className={me ? 'on-me' : 'alone'} data-slot={g.slot}>{me ? <><i /><img src={me} alt={`You wearing ${g.name}`} /></> : <Piece g={g} urls={urls} />}</div>
-      </OnRing></div>
+  return <Page at={`verdict ${g.id}`} className={`verdict ${r.verdict}`} style={room.style}>
+    <Room room={room} word={WORD[r.verdict]}>
+      <div className={me ? 'on-me' : 'alone'} data-slot={g.slot}>{me ? <><i /><img src={me} alt={`You wearing ${g.name}`} /></> : <Piece g={g} urls={urls} />}</div>
+    </Room>
     <div className="pad"><h1>{whole(g.name)}</h1><p>{r.reasons.join(' ')}</p>
       <div className="scale">{r.need ? `Newly covers ${r.need.fresh} of your ${r.need.total} winter outfits` : best ? `${share}% as useful as the best buy: ${best.label}` : 'How useful it is'}<Meter value={r.efficiency} label="Useful" /></div>
       <div className="acts"><button className="pill strong" onClick={onBought}>I bought it</button>

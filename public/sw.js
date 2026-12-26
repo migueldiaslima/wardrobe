@@ -33,7 +33,7 @@ self.addEventListener('fetch', e => {
   // Anything else from another site, Google's API included, goes straight to the network
   if (url.origin !== self.location.origin) return
   const home = e.request.mode === 'navigate' && [at('./'), at('./index.html')].includes(url.origin + url.pathname)
-  if (!home) return e.respondWith(cacheFirst(e, SHELL, /\/(assets|models)\/[^/]+$/.test(url.pathname) ? LATER : undefined))
+  if (!home) return e.respondWith(cacheFirst(e, SHELL, /\/(assets|models|ideas)\/[^/]+$/.test(url.pathname) ? LATER : undefined))
   // Open from the cache at once, fetch any new version for next time
   const update = refresh().catch(() => {})
   e.waitUntil(update)
@@ -41,7 +41,7 @@ self.addEventListener('fetch', e => {
 })
 
 /** A file name without the part that changes with every build. */
-const plain = url => url.replace(/-[\w-]{8}(\.\w+)$/, '$1')
+const plain = url => url.replace(/\?v=\d+$/, '').replace(/-[\w-]{8}(\.\w+)$/, '$1')
 
 async function cacheFirst(e, name, later) {
   const request = e.request

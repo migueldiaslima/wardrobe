@@ -261,7 +261,7 @@ export function everyOutfit(owned: Garment[], weights: Weights): Outfit[] {
   return out
 }
 
-function contextScores(items: Garment[], weights: Weights): ContextScore[] {
+export function contextScores(items: Garment[], weights: Weights): ContextScore[] {
   return OCCASIONS.filter(o => weights[o]).flatMap(occasion => SEASONS.map(season => {
     const g = grid(items, [occasion], season)
     const eff = effective(g, season)
@@ -271,12 +271,12 @@ function contextScores(items: Garment[], weights: Weights): ContextScore[] {
   }))
 }
 
-function totalOf(contexts: ContextScore[], weights: Weights): number {
+export function totalOf(contexts: ContextScore[], weights: Weights): number {
   const days = OCCASIONS.reduce((s, o) => s + weights[o], 0) || 1
   return (100 * contexts.reduce((s, c) => s + c.coverage * weights[c.occasion], 0)) / days / SEASONS.length
 }
 
-const differentOf = (items: Garment[], weights: Weights) =>
+export const differentOf = (items: Garment[], weights: Weights) =>
   SEASONS.reduce((sum, season) => sum + effective(seasonGrid(items, weights, season), season, false), 0)
 
 export function scoreWardrobe(items: Garment[], weights: Weights): WardrobeScore {
@@ -290,7 +290,7 @@ export function scoreWardrobe(items: Garment[], weights: Weights): WardrobeScore
 
 const key = (o: Outfit) => o.items.map(g => g.id).sort().join('+')
 
-function newOutfitsWith(owned: Garment[], c: Garment, weights: Weights): Outfit[] {
+export function newOutfitsWith(owned: Garment[], c: Garment, weights: Weights): Outfit[] {
   const found = new Map<string, Outfit>()
   for (const occasion of OCCASIONS) if (weights[occasion]) for (const season of SEASONS)
     for (const o of outfitsFor([...owned, c], occasion, season))

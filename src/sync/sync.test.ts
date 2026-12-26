@@ -193,6 +193,22 @@ describe('sync between two devices', () => {
     const pc = await device(); await pc.sync()
     expect(await phone.spend.spent()).toBe(1); expect(await pc.spend.spent()).toBe(1)
   })
+  it('shares what he said about clothes, the newest answer per piece', async () => {
+    const said = (yes: boolean | null, at: number, more = {}) => ({ yes, at, words: { 'colour:rust': 1 }, ...more })
+    const phone = await device(); await phone.store.saveGarments([g('a')]); await phone.sync()
+    const version = async () => JSON.parse(await drive.filter(f => f.name === 'state.json').at(-1)!.body.text()).version
+    expect(await version()).toBe(3)
+    await phone.store.saveTaste({ 'idea:x': said(true, 10), 'idea:y': said(false, 10, { why: 'colour' }) }); await phone.sync()
+    expect(await version()).toBe(4)
+    const pc = await device(); await pc.store.saveTaste({ 'idea:x': said(false, 5), 'look:v2:p:a': said(null, 7) }); await pc.sync(); await phone.sync()
+    for (const d of [pc, phone]) {
+      expect(await d.store.taste()).toEqual({ 'idea:x': said(true, 10), 'idea:y': said(false, 10, { why: 'colour' }), 'look:v2:p:a': said(null, 7) })
+      expect(d.names()).toEqual(['a']); expect(await d.pending()).toBe(false)
+    }
+    // An older wardrobe comes back, his taste stays
+    await tick(); await phone.store.saveGarments([]); await phone.sync(); await phone.goBack((await phone.versions()).at(-1)!)
+    expect(Object.keys(await phone.store.taste())).toHaveLength(3)
+  })
   it('keeps counting what a device spent before it was emptied', async () => {
     const phone = await device(); await phone.spend.pay({ ...phone.store.snapshot().settings, geminiKey: 'k', allowPaid: true }, 1, async () => 1); await phone.sync()
     const again = await device(); await again.sync()

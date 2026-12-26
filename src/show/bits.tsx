@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Garment } from '../types'
+import { isIdea } from '../agent/ideas'
 import { GarmentArt } from '../ui/GarmentArt'
 import { ringPaths } from './stage'
 
@@ -44,7 +45,13 @@ export function Mast({ children, most, pad }: { children: string; most: number |
 }
 
 /** A piece without its background. Until that is made, or without a photo, a drawing in its colour. */
+/** Raise it when a drawing changes or a photo replaces it, or devices keep the one they have */
+const PICTURES = 1
+
 export function Piece({ g, urls }: { g: Garment; urls: Map<string, string> }) {
+  // Without signal a picture that was never shown before is missing
+  const [lost, setLost] = useState('')
+  if (isIdea(g) && lost !== g.id) return <img src={`./ideas/${g.slug}.webp?v=${PICTURES}`} alt="" draggable={false} decoding="async" onError={() => setLost(g.id)} />
   const url = g.imageId && urls.get(g.imageId)
   return url ? <img src={url} alt="" draggable={false} decoding="async" /> : <span className="art" aria-hidden="true"><GarmentArt g={g} /></span>
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Garment, Settings } from '../types'
+import type { Answer, Answers } from '../agent/taste'
 import { DEMO, DEMO_CANDIDATES } from '../engine/demo'
 import { takeShared } from '../store/share'
 import { DEFAULT_SETTINGS, isSample, onStoreChange, store, uid } from '../store/store'
@@ -32,6 +33,8 @@ export function useWardrobe(open: { shop: (id?: string) => void; tryOn: (ids: st
   const [has, setHas] = useState<Set<string>>(new Set()), [looks, setLooks] = useState<Look[]>(NONE)
   /** A shared picture that could be either a try-on result or a piece in a shop */
   const [asking, setAsking] = useState<File>()
+  /** What he said about clothes. Kept in a ref too, so two quick answers never lose one */
+  const [answers, setAnswers] = useState<Answers>({}), said = useRef<Answers>({})
   const go = useRef(open)
   go.current = open
 
@@ -42,7 +45,15 @@ export function useWardrobe(open: { shop: (id?: string) => void; tryOn: (ids: st
     let live = true, timer = 0
     const load = () => void Promise.all([store.looks(), savedLooks()]).then(([keys, l]) => { if (live) { setHas(new Set(keys)); setLooks(l) } })
     load()
-    const off = onStoreChange(key => { if (/^(look:|tryon:looks)/.test(key)) timer ||= window.setTimeout(() => { timer = 0; load() }, 400) })
+    // A sync may bring answers from another device. The newest one per piece counts
+    const hear = () => void store.taste().then(t => {
+      const next = { ...said.current }
+      let news = false
+      for (const [k, a] of Object.entries(t)) if (!next[k] || a.at > next[k].at) { next[k] = a; news = true }
+      if (live && news) setAnswers(said.current = next)
+    })
+    hear()
+    const off = onStoreChange(key => { if (key === 'taste') setTimeout(hear, 50); if (/^(look:|tryon:looks)/.test(key)) timer ||= window.setTimeout(() => { timer = 0; load() }, 400) })
     return () => { live = false; off(); clearTimeout(timer) }
   }, [])
 
@@ -122,11 +133,21 @@ export function useWardrobe(open: { shop: (id?: string) => void; tryOn: (ids: st
     const base = g.status === 'owned' && !isSample(g.id) && !latest.current.some(x => x.id === g.id) ? latest.current.filter(x => !isSample(x.id)) : latest.current
     save(base.some(x => x.id === g.id) ? base.map(x => (x.id === g.id ? { ...g, details: g.details ?? x.details } : x)) : [...base, g])
   }
+  const answer = (id: string, a: Omit<Answer, 'at'>) => {
+    // Never older than the answer it replaces, also when the clocks of two devices differ
+    setAnswers(said.current = { ...said.current, [id]: { ...a, at: Math.max(Date.now(), (said.current[id]?.at ?? 0) + 1) } })
+    void store.saveTaste(said.current)
+  }
+  const forget = () => {
+    const at = Date.now()
+    setAnswers(said.current = Object.fromEntries(Object.entries(said.current).map(([k, a]) => [k, { yes: null, off: true, words: {}, at: Math.max(at, a.at + 1) }])))
+    void store.saveTaste(said.current)
+  }
   const reviewed = (id: string) => { const rest = waiting.filter(x => x !== id); saveQueue(rest); if (!rest.length) setReview(undefined) }
 
   return {
     loaded, all, owned, candidates, isDemo: all.some(g => isSample(g.id)), settings, saveSettings, has, looks, sync, reading, busy, shopping, error, setError,
-    draft, setDraft, addPhotos, remove, change, put,
+    answers, answer, forget, draft, setDraft, addPhotos, remove, change, put,
     /** Pieces read from photos that he has not checked yet */
     check: { waiting: waiting.length, current, total: review?.total ?? 0, notes: review?.notes ?? {}, start: () => setReview({ total: waiting.length, notes: {} }), later: () => setReview(undefined), done: reviewed },
     asking: asking && { look: () => lookResult(asking), piece: () => shopPiece(asking) },

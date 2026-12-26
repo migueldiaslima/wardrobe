@@ -1,5 +1,6 @@
 import { clear, del, get, keys, set } from 'idb-keyval'
 import type { Garment, Settings } from '../types'
+import type { Answers } from '../agent/taste'
 import { DEFAULT_WEIGHTS } from '../engine/demo'
 import { fromBase64, toBase64 } from '../gemini/client'
 
@@ -72,6 +73,9 @@ export const store = {
     if (garments) current = garments
     await Promise.all([write('sync:stamps', { ...stamps }), write('settings', settings), garments && write('garments', garments)])
   },
+  /** What he said about pieces and outfits. Each answer carries its own time, so it needs no stamp. */
+  taste: async (): Promise<Answers> => (await read<Answers>('taste')) ?? {},
+  saveTaste: (a: Answers) => write('taste', a),
   note: <T>(k: `sync:${string}`) => read<T>(k),
   saveNote: (k: `sync:${string}`, v: unknown) => write(k, v),
   /** Ids of imported pieces still waiting to be checked. */
@@ -95,7 +99,7 @@ export async function exportBackup(garments: Garment[], settings: Settings): Pro
     const b = await store.blob(id)
     if (b) images[id] = { type: b.type, data: await toBase64(b) }
   }
-  return new Blob([JSON.stringify({ version: 1, garments, settings: { ...settings, geminiKey: '', allowPaid: undefined, monthlyLimit: undefined }, images })], { type: 'application/json' })
+  return new Blob([JSON.stringify({ version: 1, garments, settings: { ...settings, geminiKey: '', allowPaid: undefined, monthlyLimit: undefined }, taste: await store.taste(), images })], { type: 'application/json' })
 }
 
 export async function importBackup(file: Blob, keepKey: string): Promise<{ garments: Garment[]; settings: Settings }> {
@@ -105,6 +109,7 @@ export async function importBackup(file: Blob, keepKey: string): Promise<{ garme
   // The key and everything about money belong to this device, not to the file
   const { allowPaid, monthlyLimit } = currentSettings ?? DEFAULT_SETTINGS
   const settings: Settings = { ...DEFAULT_SETTINGS, ...d.settings, geminiKey: keepKey, allowPaid, monthlyLimit }
+  if (d.taste) await store.saveTaste(d.taste)
   await store.saveGarments(d.garments)
   await store.saveSettings(settings)
   return { garments: d.garments, settings }

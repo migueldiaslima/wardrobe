@@ -9,6 +9,7 @@ import { GarmentForm } from '../ui/GarmentForm'
 import { Prepare } from '../ui/Prepare'
 import { TryOn } from '../ui/TryOn'
 import { SyncLine } from '../ui/SyncPanel'
+import { Ask } from './Ask'
 import { Mast, PhotoButton, useWindow } from './bits'
 import { accent, css, rgb } from './colour'
 import { Page, forget } from './Page'
@@ -28,10 +29,10 @@ if (import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(() 
 // Asks the browser not to throw the wardrobe away when the phone runs low on space
 navigator.storage?.persist?.().catch(() => {})
 
-type At = 'today' | 'wardrobe' | 'piece' | 'shop' | 'verdict' | 'compare' | 'settings' | 'photos' | 'tryon'
+type At = 'today' | 'wardrobe' | 'piece' | 'shop' | 'verdict' | 'compare' | 'settings' | 'photos' | 'tryon' | 'ask'
 interface Place { at: At; id?: string; /** Today, zoomed out */ week?: boolean }
 /** Which of the three big buttons a screen belongs to */
-const HOME: Partial<Record<At, At>> = { today: 'today', wardrobe: 'wardrobe', piece: 'wardrobe', shop: 'shop', verdict: 'shop', compare: 'shop' }
+const HOME: Partial<Record<At, At>> = { today: 'today', wardrobe: 'wardrobe', piece: 'wardrobe', shop: 'shop', verdict: 'shop', compare: 'shop', ask: 'ask' }
 const NAV: [At, string][] = [['today', 'Today'], ['wardrobe', 'Wardrobe'], ['shop', 'Shop']]
 const want = (g: Garment): Want[] => (g.imageId ? [{ key: g.imageId, kind: g.slot === 'shoes' ? 'shoes' : 'piece' }] : [])
 const him = (key: string): Want => ({ key, kind: 'person' })
@@ -60,9 +61,9 @@ export function Show() {
 
   // What is on this screen comes first, then the other screens, then everything else
   const show = useMemo(() => {
-    const today = [...day.looks.keys()].map(him), clothes = [...owned, ...candidates].flatMap(want), here = at === 'piece' ? withIt : at === 'verdict' ? withIt.slice(0, 1) : []
+    const today = [...day.looks.keys()].map(him), clothes = [...owned, ...candidates].flatMap(want), here = at === 'piece' ? withIt : at === 'ask' && place.id === 'cards' ? mine : at === 'verdict' ? withIt.slice(0, 1) : []
     return [...(g ? want(g) : []), ...here.map(l => him(l.key)), ...(HOME[at] === 'today' ? [...today, ...clothes] : [...clothes, ...today])]
-  }, [day.looks, owned, candidates, at, g, withIt])
+  }, [day.looks, owned, candidates, at, g, withIt, mine, place.id])
   const later = useMemo(() => mine.map(l => him(l.key)), [mine])
   // Another device may be about to send its cutouts
   const make = !sync.on || !navigator.onLine ? 'all' : sync.busy || sync.sharing ? 'none' : sync.synced ? 'all' : 'shown'
@@ -96,7 +97,7 @@ export function Show() {
     if (zoomed) { const next: Place = { at: 'today', week: true }; history.pushState({ place: next }, ''); setPlace(next) } else if (history.state?.place?.week) history.back()
   }, [zoomed])
   useEffect(() => { if (at === 'today' && !place.week && zoomed) today.current?.zoom(false) }, [place])
-  const colour = at === 'today' ? undefined : g ? accent(g.color) : rgb(HOME[at] === 'shop' ? '#6d6b4b' : '#8a7867')
+  const colour = at === 'today' ? undefined : g ? accent(g.color) : rgb(HOME[at] === 'shop' ? '#6d6b4b' : at === 'ask' ? '#7a5a4a' : '#8a7867')
   useEffect(() => { today.current?.lend(colour) }, [colour?.join()])
 
   const status = cuts.making === 'photo' ? `Cutting out photos, ${cuts.done} of ${cuts.total}` : cuts.making === 'turn' ? `Preparing the turn, ${Math.round(cuts.part * 100)}%` : ''
@@ -109,8 +110,9 @@ export function Show() {
     {data.loaded && <>
       {at === 'wardrobe' && <Wardrobe data={data} urls={cuts.urls} onOpen={x => go('piece', x.id)} />}
       {at === 'piece' && g && <PieceView key={g.id} data={data} g={g} outfits={outfits} looks={withIt} urls={cuts.urls} onLook={onLook} onPhotos={() => go('photos')} />}
-      {at === 'shop' && <Shop data={data} urls={cuts.urls} onOpen={id => go('verdict', id)} onNew={() => setDraft({ g: blank('candidate'), isNew: true })} onCompare={() => go('compare')} />}
+      {at === 'shop' && <Shop data={data} urls={cuts.urls} onOpen={id => go('verdict', id)} onIdea={id => go('ask', id)} onNew={() => setDraft({ g: blank('candidate'), isNew: true })} onCompare={() => go('compare')} />}
       {at === 'verdict' && g && <Verdict key={g.id} data={data} g={g} look={withIt[0]} urls={cuts.urls} onBought={() => bought(g)} onDrop={() => dropped(g)} onTry={tryOn} />}
+      {at === 'ask' && <Ask data={data} urls={cuts.urls} looks={place.id === 'cards' ? mine.filter(l => cuts.urls.has(l.key)) : mine} id={place.id} go={go} back={back} say={setToast} />}
       {at === 'compare' && <CompareView data={data} urls={cuts.urls} onOpen={id => go('verdict', id)} />}
       {at === 'settings' && <Settings data={data} cuts={cuts} status={status} flow={flow.current} go={go} />}
       {at === 'photos' && <Page at="photos"><header className="head low"><Mast most={H * 0.3}>Photos</Mast><h1 className="sr">Make photos</h1></header>
@@ -125,7 +127,7 @@ export function Show() {
         <button className="glass" onClick={() => today.current?.zoom(!zoomed)}>{zoomed ? 'Back' : 'Week'}</button>{gear}</>
         : at === 'wardrobe' ? <><span />{check.waiting > 0 && !data.busy && <button className="glass" onClick={check.start}>Check {check.waiting}</button>}
           <button className="glass" aria-expanded={adding} onClick={() => setAdding(!adding)}>Add</button>{gear}</>
-        : at === 'shop' ? <><span />{gear}</>
+        : at === 'shop' || (at === 'ask' && (!place.id || place.id === 'now')) ? <><span />{gear}</>
         : <><button className="glass" onClick={back}>Back</button>{g && <button className="glass" onClick={() => setDraft({ g, isNew: false })}>Edit</button>}{(at === 'piece' || at === 'verdict') && gear}</>}
     </div>
     {adding && <div className="drop glass right acts"><PhotoButton className="pill strong" multiple onPhotos={f => { setAdding(false); void data.addPhotos(f, 'owned') }}>Add photos</PhotoButton>
@@ -135,7 +137,7 @@ export function Show() {
 
     <div className="bar">
       <nav className="glass">{NAV.map(([k, t]) => <button key={k} aria-current={HOME[at] === k ? 'page' : undefined} onClick={() => { if (k === 'today' && at === 'today') today.current?.home(); setPanel(false); go(k) }}>{t}</button>)}</nav>
-      <button className="glass ask" onClick={() => setToast('Keeps this place for the fashion agent')}>Ask</button>
+      <button className="glass ask" aria-current={at === 'ask' ? 'page' : undefined} onClick={() => { setPanel(false); go('ask') }}>Ask</button>
     </div>
     {(data.error || (at !== 'today' && !data.shopping && data.busy)) && <p className={`glass say ${data.error ? 'bad' : ''}`} role="alert" onClick={() => data.setError('')}>{data.error || data.busy}</p>}
     {!data.error && <p className={`glass say ${toast ? '' : 'hush'}`} role="status">{toast}</p>}
