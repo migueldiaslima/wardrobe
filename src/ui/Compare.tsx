@@ -1,15 +1,17 @@
 import { useMemo } from 'react'
-import type { Garment, Weights } from '../types'
+import type { Garment, PurchaseReport, Weights } from '../types'
 import { evaluatePurchase } from '../engine/engine'
 import { Pic } from './parts'
 import { rankReports } from './rank'
 
 export const VERDICT = { buy: 'Buy it', maybe: 'Think about it', skip: 'Skip it' }
 
-export function Compare({ owned, pieces, weights, onOpen, onPrice }: {
+export function Compare({ owned, pieces, weights, onOpen, onPrice, see }: {
   owned: Garment[]; pieces: Garment[]; weights: Weights; onOpen: (id: string) => void; onPrice: (g: Garment, price?: number) => void
+  /** Says the same as the page of the piece, his taste included */
+  see?: (r: PurchaseReport) => PurchaseReport['verdict']
 }) {
-  const ranked = useMemo(() => rankReports(pieces.map(c => evaluatePurchase(owned, c, weights))), [owned, pieces, weights])
+  const ranked = useMemo(() => rankReports(pieces.map(c => evaluatePurchase(owned, c, weights))).map(r => (see ? { ...r, verdict: see(r) } : r)), [owned, pieces, weights, see])
   if (pieces.length < 2) return <p className="note">Pick two or three pieces above.</p>
   return <ol className="compare">{ranked.map((r, i) => <li key={r.candidate.id} className={`panel report ${r.verdict}`}>
     <div className="verdict"><button className="hang" onClick={() => onOpen(r.candidate.id)} aria-label={`Open ${r.candidate.name}`}><Pic g={r.candidate} /></button>

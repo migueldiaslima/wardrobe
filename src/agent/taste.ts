@@ -1,6 +1,7 @@
 import { lab } from '../engine/color'
+import { openShirt } from '../engine/engine'
 import type { Garment } from '../types'
-import { isIdea, type Fabric, type Style } from './ideas'
+import { ideaOf, isIdea, type Fabric, type Style } from './ideas'
 
 // What he likes, learned from his answers. A small logistic model over plain words such as "corduroy" or "burgundy", so it
 // can say what it learned. It runs on the device and needs no more than a few dozen answers.
@@ -71,13 +72,30 @@ export function wordsOf(g: Garment): Words {
 export function wordsOfOutfit(items: Garment[]): Words {
   const out: Words = {}, add = (k: string, v: number) => { out[k] = (out[k] ?? 0) + v }
   for (const g of items) for (const [k, v] of Object.entries(wordsOf(g))) if (k !== 'colour:white' && k !== 'loud' && k !== 'plain') add(k, 0.35 * v)
-  const upper = items.filter(g => g.slot !== 'bottom' && g.slot !== 'shoes'), seen = upper[upper.length - 1], bottom = items.find(g => g.slot === 'bottom')
+  // From the skin outwards, whatever order they came in. An open shirt lies over the t-shirt
+  const shirt = openShirt(items), depth = (g: Garment) => (g.slot === 'outer' ? 3 : g.slot === 'mid' ? 2 : g === shirt ? 1 : 0)
+  const upper = items.filter(g => g.slot !== 'bottom' && g.slot !== 'shoes').sort((a, b) => depth(a) - depth(b)), seen = upper[upper.length - 1], bottom = items.find(g => g.slot === 'bottom')
   if (seen && bottom) { const d = Math.abs(lab(seen.color).L - lab(bottom.color).L); add(d > 28 ? 'mix:light with dark' : d < 13 ? 'mix:one tone' : 'mix:soft contrast', 1) }
   if (upper.length > 1 && /polo|shirt/.test(familyOf(upper[0])) && familyOf(upper[0]) !== 't-shirt') add('mix:collar under a layer', 1)
-  if (upper.length > 1 && familyOf(upper[0]) === 't-shirt') add('mix:t-shirt under a layer', 0.6)
+  if (shirt) add('mix:open shirt over a t-shirt', 1)
+  else if (upper.length > 1 && familyOf(upper[0]) === 't-shirt') add('mix:t-shirt under a layer', 0.6)
   const loud = items.reduce((n, g) => n + loudness(g), 0) / items.length
   add('loud', 2 * loud); add('plain', Math.max(0, 1 - 2.5 * loud))
   return out
+}
+
+/**
+ * The answers with the words of today. What he answered about is still known in most cases, so a better name for a colour
+ * or a mistake in the words does not stay in old answers.
+ */
+export function refreshed(answers: Answers, garments: Garment[]): Answers {
+  const by = new Map(garments.map(g => [g.id, g]))
+  return Object.fromEntries(Object.entries(answers).map(([k, a]) => {
+    if (a.off || a.yes === null) return [k, a]
+    const idea = ideaOf(k), items = k.startsWith('look:') ? k.split(':').pop()!.split('+').map(id => by.get(id)) : []
+    const words = idea ? wordsOf(idea) : items.length && items.every(g => !!g) ? wordsOfOutfit(items as Garment[]) : a.words
+    return [k, { ...a, words }]
+  }))
 }
 
 /** How sure the model is before any answer, per group of words. Larger = learns faster. */
@@ -105,7 +123,7 @@ function lessons(a: Answer): { w: Words; y: number; weight: number }[] {
   if (a.why === 'much') return [{ w: { loud: Math.max(1, a.words.loud ?? 1) }, y: 0, weight: 1.4 }]
   if (a.why === 'plain') return [{ w: { plain: Math.max(1, a.words.plain ?? 1) }, y: 0, weight: 1.4 }]
   // In an outfit the colours are to blame together, and so is a piece over another
-  const blamed = only(k => group(k) === a.why || (group(k) === 'mix' && (a.why === 'piece') === / under /.test(k) && a.why !== 'fabric'))
+  const blamed = only(k => group(k) === a.why || (group(k) === 'mix' && (a.why === 'piece') === / (under|over) /.test(k) && a.why !== 'fabric'))
   return [{ w: Object.keys(blamed).length ? blamed : a.words, y: 0, weight: 1.6 }]
 }
 

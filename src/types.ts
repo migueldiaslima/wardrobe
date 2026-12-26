@@ -81,6 +81,8 @@ export interface PurchaseReport {
   different: number
   /** Heavy coats are judged by need: winter outfits it suits, those among them without a heavy coat yet, and all */
   need?: { suits: number; fresh: number; total: number }
+  /** Light jackets only: finished outfits with a sweater or an open shirt they go over, and how many such outfits there are */
+  over?: { outfits: Outfit[]; total: number }
   /** Owned pieces that already do the same job */
   duplicates: { garment: Garment; similarity: number }[]
   /** Price divided by new outfits, when a price is known */

@@ -65,7 +65,7 @@ Never ask Miguel questions and never wait for his answer. He talks only to the o
 
 ## The adviser
 - Nothing about his real taste or budget in this repo. The tests use made up people.
-- A word the taste learns comes from `wordsOf` and `wordsOfOutfit` only. Answers keep the words they were given with, so renaming one makes old answers count for less.
+- A word the taste learns comes from `wordsOf` and `wordsOfOutfit` only. Answers keep their words, but `refreshed` takes them anew from the piece as long as it is known.
 - No tight cuts in the catalogue.
 
 ## Looks
@@ -74,12 +74,13 @@ Never ask Miguel questions and never wait for his answer. He talks only to the o
 - What the picture tests showed is in `briefs/turn-plan.md`. Read it before changing a text or a setting for Google.
 
 ## Scoring model
+- A shirt with buttons may be worn open over a t-shirt, also at work. Then it is the layer and `openShirt(items)` finds it: both pieces keep the slot `top`, so never assume one top per outfit. Crisp shirts and white on white rank lower.
 - An outfit is top + bottom + shoes. In cold weather it also needs a layer or a light jacket. Every pair must score at least 0.45 on colour, dress level and pattern.
 - A polo worn as a layer never goes over a top with a collar. A blazer or overshirt over a shirt is fine.
-- Coats are light (denim jacket, bomber) or heavy (overcoat, puffer). A light jacket straight over a top is a new outfit. A light jacket over a layer, and any heavy coat, is not: the app shows it on the outfit and never counts it.
+- Coats are light (denim jacket, bomber) or heavy (overcoat, puffer). A light jacket straight over a top is a new outfit. A light jacket over a layer (sweater or open shirt) is no combination of its own, but it makes the outfit partly another one (`jacketOverLayer`), and the verdict shows those outfits. A heavy coat never counts, the app only shows it on the outfit.
 - A heavy coat is judged by need: winter outfits it suits that no owned heavy coat suits, divided by all winter outfits with a layer. Over half is buy, a quarter to half is maybe. It may be up to 2 dress levels dressier than the outfit's dressiest piece and at most 1 more casual.
 - The headline number is clearly different outfits. Total combinations go in small text.
 - Outfits are weighted by how different they are from each other, so a duplicate adds almost nothing.
 - In cold weather the top and the layer count equally, because the layer comes off in a heated office. Thin t-shirts count less at work.
 - Coverage per occasion and season saturates at two weeks without a repeat.
-- A purchase is judged by the coverage points it adds, compared with the best generic purchase available.
+- A purchase is judged by the coverage points it adds, compared with the best generic purchase available. A skip he will love is a maybe with the reason (`withTaste`), his taste never turns a buy down.

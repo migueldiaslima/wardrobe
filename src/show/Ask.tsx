@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as Touch } from 'react'
 import { ADVICE, nextCard, planned, wordsOfCard, type Advice, type Card } from '../agent/advise'
 import { ideaOf, type Idea } from '../agent/ideas'
-import { inWords, learn, wordsOf, type Answers, type Taste, type Why } from '../agent/taste'
+import { inWords, learn, refreshed, wordsOf, type Answers, type Taste, type Why } from '../agent/taste'
 import type { Look } from '../tryon/looks'
 import { SureButton } from '../ui/parts'
 import { Meter, PhotoButton, Piece } from './bits'
@@ -47,7 +47,7 @@ function Cards({ data, urls, looks, go, back }: AskProps) {
   const { owned, answers, settings } = data
   const given = Object.values(answers).filter(a => !a.off).length, start = useRef(given), goal = start.current < ADVICE.cards - 4 ? ADVICE.cards - start.current : 10, done = given - start.current
   const last = useRef<string[]>([]), [before, setBefore] = useState<{ card: Card; yes: boolean | null; why?: Why }>()
-  const draw = (known: Answers, also?: Card) => nextCard(owned, settings.weights, looks, also ? { ...known, [also.id]: { yes: null, words: {}, at: 0 } } : known, learn(known), [...last.current, ...(also ? [also.id] : [])].slice(-4))
+  const draw = (known: Answers, also?: Card) => nextCard(owned, settings.weights, looks, also ? { ...known, [also.id]: { yes: null, words: {}, at: 0 } } : known, learn(refreshed(known, data.all)), [...last.current, ...(also ? [also.id] : [])].slice(-4))
   // The card on top and the one under it, so its pictures are there in time
   const [pile, setPile] = useState<Card[]>(() => { const a = draw(answers), b = a && draw(answers, a); return [a, b].filter((c): c is Card => !!c) })
   const [gone, setGone] = useState<{ card: Card; to: number }>()

@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_WEIGHTS as W, DEMO, DEMO_CANDIDATES } from './demo'
 import { ARCHETYPES } from './archetypes'
-import { TUNING, coatsOver, differentText, evaluatePurchase, everyOutfit, finished, isHeavy, outfitsFor, pairScore, rankOwned, scoreWardrobe, similarity, suggest, varied } from './engine'
+import { TUNING, canOpen, coatsOver, differentText, evaluatePurchase, everyOutfit, finished, isHeavy, openShirt, outfitsFor, overLayers, pairScore, rankOwned, scoreWardrobe, similarity, suggest, varied } from './engine'
 import type { Garment, Occasion, Outfit, Season } from '../types'
 import { colorMatch, isNeutral } from './color'
 
 /** The plain pair by pair definition. The engine must give the same number, only faster. */
 function slowCount(outfits: Outfit[], season: Season): number {
-  const alike = (a: Outfit, b: Outfit) => (['top', 'mid', 'outer', 'bottom', 'shoes'] as const).reduce((z, slot) => {
-    const x = a.items.find(g => g.slot === slot), y = b.items.find(g => g.slot === slot)
-    return z * (x === y ? 1 : 1 - TUNING.visibility[season][slot] * (1 - (x && y ? similarity(x, y) : 0)))
+  // An open shirt counts as the layer, one level more casual
+  const views = new Map<Garment, Garment>(), open = (g: Garment) => views.get(g) ?? (views.set(g, { ...g, slot: 'mid', formality: Math.max(2, g.formality - TUNING.openCasual) }), views.get(g)!)
+  const parts = (o: Outfit) => { const s = openShirt(o.items); return { top: o.items.find(g => g.slot === 'top' && g !== s), layer: s ? open(s) : o.items.find(g => g.slot === 'mid' || g.slot === 'outer'), bottom: o.items.find(g => g.slot === 'bottom'), shoes: o.items.find(g => g.slot === 'shoes') } }
+  const alike = (a: Outfit, b: Outfit) => (['top', 'layer', 'bottom', 'shoes'] as const).reduce((z, part) => {
+    const x = parts(a)[part], y = parts(b)[part]
+    return z * (x === y ? 1 : 1 - TUNING.visibility[season][(x ?? y)!.slot] * (1 - (x && y ? similarity(x, y) : 0)))
   }, 1)
   return outfits.reduce((s, o) => s + o.quality / outfits.reduce((c, x) => c + alike(o, x), 0), 0)
 }
@@ -28,7 +31,7 @@ describe('colour', () => {
 
 describe('outfits', () => {
   it('needs top, bottom and shoes, plus a layer in the cold', () => {
-    expect(outfitsFor(DEMO, 'casual', 'warm').every(o => o.items.length === 3)).toBe(true)
+    expect(outfitsFor(DEMO, 'casual', 'warm').every(o => o.items.length === (openShirt(o.items) ? 4 : 3))).toBe(true)
     expect(outfitsFor(DEMO, 'casual', 'cold').every(o => o.items.length === 4)).toBe(true)
     expect(outfitsFor(DEMO.filter(g => g.slot !== 'shoes'), 'casual', 'warm')).toHaveLength(0)
   })
@@ -88,6 +91,36 @@ describe('purchases', () => {
   it('similarity is 0 across slots', () => expect(similarity(DEMO[0], DEMO[9])).toBe(0))
 })
 
+describe('a shirt worn open', () => {
+  const p = (kind: string, color: string, more: Partial<Garment> = {}): Garment => ({ ...DEMO[0], id: `${kind}${color}`, kind, name: kind, color, formality: 3, occasions: ['work', 'casual', 'evening'], seasons: ['warm', 'cold'], ...more })
+  const white = p('t-shirt', '#f7f7f5', { formality: 2 }), black = p('t-shirt', '#1b1b1d', { formality: 2 }), oxford = p('oxford shirt', '#f1f2f4', { formality: 4 }), denim = p('denim shirt', '#4a6a94', { formality: 2.6 })
+  const rest = DEMO.filter(g => g.slot === 'bottom' || g.slot === 'shoes'), both = (list: Garment[], season: Season) => outfitsFor([...list, ...rest], 'work', season).filter(o => openShirt(o.items))
+  it('goes over a t-shirt, in warm and in cold weather, and keeps his own piece', () => {
+    for (const s of ['warm', 'cold'] as const) {
+      const l = both([black, denim], s)
+      expect(l.length).toBeGreaterThan(0)
+      expect(l[0].items.slice(0, 2)).toEqual([black, denim])
+    }
+  })
+  it('knows which shirts, and what goes under', () => {
+    expect(['oxford shirt', 'linen shirt', 'checked flannel shirt', 'denim shirt', 'shirt'].map(k => canOpen(p(k, '#fff')))).toEqual([true, true, true, true, true])
+    expect(['t-shirt', 't-\u2060shirt', 'polo shirt', 'knit polo', 'sweatshirt', 'long sleeve shirt', 'henley'].map(k => canOpen(p(k, '#fff')))).toEqual(Array(7).fill(false))
+    expect(canOpen({ ...oxford, fit: 'slim' })).toBe(false); expect(canOpen(p('dress shirt', '#fff', { formality: 5 }))).toBe(false)
+    expect(both([p('knit polo', '#1b1b1d'), denim], 'warm')).toEqual([])
+    expect(both([oxford, denim], 'warm')).toEqual([])
+  })
+  it('white on white is possible, and ranks lower', () => {
+    const q = (tee: Garment, shirt: Garment) => Math.max(...both([tee, shirt], 'warm').map(o => o.quality))
+    expect(q(white, oxford)).toBeGreaterThan(0.3)
+    expect(q(white, oxford)).toBeLessThan(q(black, oxford) * 0.85)
+  })
+  it('can have a jacket over it', () => {
+    const jacket = { ...p('denim jacket', '#5a1f2f', { slot: 'outer', formality: 2.5, seasons: ['cold'] }), id: 'j' }
+    const l = overLayers([white, black, denim, ...rest], jacket, W).outfits
+    expect(l.length).toBeGreaterThan(0); expect(l[0].items.map(g => g.slot)).toEqual(['top', 'top', 'outer', 'bottom', 'shoes'])
+  })
+})
+
 describe('model', () => {
   const big = [...DEMO, ...ARCHETYPES.slice(0, 28).map((a, i): Garment => ({ ...a, id: `own-${i}`, status: 'owned' }))]
   it('matches the pair by pair definition', () => {
@@ -135,6 +168,19 @@ describe('coats', () => {
     expect(list.every(o => !o.items.some(g => g.slot === 'mid'))).toBe(true)
     expect(scoreWardrobe([...bare, jacket], W).different).toBeGreaterThan(scoreWardrobe(bare, W).different)
   })
+  it('a light jacket over a sweater or an open shirt counts partly', () => {
+    const near = { ...jacket, id: 'near', color: '#5c402e' }, other = { ...jacket, id: 'other', color: '#22304a', kind: 'denim jacket' }
+    const cold = (...more: Garment[]) => count([...full, ...more], 'casual', 'cold')
+    // Without its own outfits straight over a top there is still something: the same jacket, on days it only fits over a layer
+    const only = overLayers(full, jacket, W)
+    expect(only.outfits.length).toBeGreaterThan(0); expect(only.outfits.length).toBeLessThanOrEqual(only.total)
+    expect(only.outfits[0].items).toContain(jacket)
+    const [one, twin, two] = [cold(jacket), cold(jacket, near), cold(jacket, other)]
+    expect(one).toBeGreaterThan(cold() * 1.2); expect(twin - one).toBeLessThan((two - one) * 0.4)
+    expect(overLayers(full, puffer, W).outfits).toEqual([])
+    const r = evaluatePurchase(full, { ...jacket, status: 'candidate' }, W)
+    expect(r.over!.outfits.length).toBe(only.outfits.length); expect(r.reasons.join(' ')).toContain('goes over')
+  })
   it('shows the coat over a sweater, never over a bare top', () => {
     const all = outfitsFor([...bare, jacket, puffer], 'casual', 'cold')
     const sweater = all.find(o => o.items.some(g => g.slot === 'mid'))!, light = all.find(o => o.items.includes(jacket))!
@@ -157,7 +203,7 @@ describe('coats', () => {
     expect(some.need!.fresh).toBeGreaterThan(0)
     expect(some.need!.fresh).toBeLessThan(none.need!.fresh)
     expect([twin.verdict, twin.need!.fresh]).toEqual(['skip', 0])
-    expect(none.newOutfits.every(o => o.items.includes(overcoat) && o.items.some(g => g.slot === 'mid'))).toBe(true)
+    expect(none.newOutfits.every(o => o.items.includes(overcoat) && (o.items.some(g => g.slot === 'mid') || !!openShirt(o.items)))).toBe(true)
   })
   it('suggests one heavy coat only when most winter outfits have none', () => {
     expect(suggest(full, W).filter(s => s.need)).toHaveLength(1)

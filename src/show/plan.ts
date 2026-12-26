@@ -1,5 +1,5 @@
 import type { ContextScore, Garment, Occasion, Outfit, Season, Settings, Weights } from '../types'
-import { coatsOver, outfitsFor } from '../engine/engine'
+import { coatsOver, openShirt, outfitsFor } from '../engine/engine'
 import { lookKey } from '../tryon/looks'
 import { legKey, legsOf } from '../tryon/parts'
 import { people } from '../tryon/people'
@@ -19,7 +19,7 @@ export interface Shown {
 
 const OUTSIDE = ['outer', 'mid', 'top'] as const
 /** The piece one sees first. */
-export const mainOf = (items: Garment[]): Garment => OUTSIDE.map(s => items.find(g => g.slot === s)).find(Boolean) ?? items[0]
+export const mainOf = (items: Garment[]): Garment => { const shirt = openShirt(items); return items.find(g => g.slot === 'outer') ?? items.find(g => g.slot === 'mid') ?? shirt ?? items.find(g => g.slot === 'top') ?? items[0] }
 
 /** Outfits for a day like this that have a photo of him, best first. Another order every day. `has` are all saved parts of looks. */
 export function lineUp(owned: Garment[], settings: Settings, has: Set<string>, occasion: Occasion, season: Season, day: Date, limit = 9): Shown[] {
@@ -56,6 +56,8 @@ export function week(owned: Garment[], settings: Settings, has: Set<string>, wei
 
 const lower = (s: string) => s[0].toLowerCase() + s.slice(1)
 export const and = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`)
+/** The name of a piece in an outfit. An open shirt says so. */
+export const nameIn = (g: Garment, items: Garment[]) => (openShirt(items) === g ? `${g.name}, open` : g.name)
 /** "White crew t-shirt, black trousers and white sneakers. The black parka goes over it." */
 export const rest = (s: Shown): string => {
   const others = s.items.filter(g => g !== s.main).map((g, i) => (i ? lower(g.name) : g.name))
@@ -67,10 +69,10 @@ export const whole = (s: string) => s.replace(/(\w)-(?=\w)/g, '$1-\u2060')
 export interface Pin { name: string; /** Height on the body, 0 = top of the head */ y: number; side: 1 | -1; /** Of the height, from the middle */ x: number }
 /** Where the names of the pieces point to. The outermost one on the right, then in turns. */
 export function pinsOf(items: Garment[]): Pin[] {
-  const upper = OUTSIDE.flatMap(s => items.filter(g => g.slot === s)), n = upper.length
+  const shirt = openShirt(items), upper = OUTSIDE.flatMap(s => items.filter(g => g.slot === s).sort((a, b) => +(b === shirt) - +(a === shirt))), n = upper.length
   const heights = n > 2 ? [0.41, 0.29, 0.16] : [n > 1 ? 0.33 : 0.3, 0.16]
   return [
-    ...upper.map((g, i): Pin => ({ name: g.name, y: heights[i] ?? 0.16, side: i % 2 ? -1 : 1, x: i === n - 1 && i ? (i % 2 ? -0.015 : 0.015) : i % 2 ? -0.03 : 0.05 })),
+    ...upper.map((g, i): Pin => ({ name: nameIn(g, items), y: heights[i] ?? 0.16, side: i % 2 ? -1 : 1, x: i === n - 1 && i ? (i % 2 ? -0.015 : 0.015) : i % 2 ? -0.03 : 0.05 })),
     ...items.filter(g => g.slot === 'bottom').map((g): Pin => ({ name: g.name, y: 0.66, side: -1, x: -0.055 })),
     ...items.filter(g => g.slot === 'shoes').map((g): Pin => ({ name: g.name, y: 0.965, side: 1, x: 0.05 })),
   ]

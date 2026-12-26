@@ -1,5 +1,5 @@
-import type { ContextScore, Garment, Occasion, Outfit, Season, Weights } from '../types'
-import { contextScores, coatNeed, differentOf, isHeavy, newOutfitsWith, similarity, totalOf, varied, withCoat } from '../engine/engine'
+import type { ContextScore, Garment, Occasion, Outfit, PurchaseReport, Season, Weights } from '../types'
+import { contextScores, coatNeed, differentOf, isHeavy, newOutfitsWith, openShirt, overLayers, similarity, totalOf, varied, withCoat } from '../engine/engine'
 import { deltaE } from '../engine/color'
 import type { Look } from '../tryon/looks'
 import { IDEAS, ideaOf, type Idea } from './ideas'
@@ -24,6 +24,9 @@ export const ADVICE = {
   /** What a piece for the other season is worth, next to one he can wear now */
   later: 0.65,
   cards: 25,
+  /** From this many answers on, and this sure of a yes, his taste may turn a skip into a maybe */
+  knows: 8,
+  loves: 0.64,
 }
 
 export interface Advice {
@@ -87,18 +90,33 @@ export function freshness(idea: Garment, owned: Garment[]): number {
 
 /** Three outfits that differ from each other, the ones he would like first. */
 export function outfitsWith(owned: Garment[], idea: Garment, weights: Weights, taste: Taste, limit = 3): { outfits: Outfit[]; count: number } {
-  const all = isHeavy(idea) ? coatNeed(owned, idea, weights).outfits.map(o => withCoat(o, idea)) : newOutfitsWith(owned, idea, weights)
+  const all = isHeavy(idea) ? coatNeed(owned, idea, weights).outfits.map(o => withCoat(o, idea)) : [...newOutfitsWith(owned, idea, weights), ...overLayers(owned, idea, weights).outfits]
   const judged = all.map(o => ({ items: o.items, quality: o.quality * (0.4 + taste.like(wordsOfOutfit(o.items))) }))
   return { outfits: varied(judged, limit), count: all.length }
 }
 
 const sentence = (l: string[]) => (l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`)
 
+/** Up to two things about this piece that he said yes to himself, strongest first. Never a guess. */
+export function saidYes(g: Garment, taste: Taste, answers: Answers): string[] {
+  const mine = wordsOf(g), yes = Object.values(answers).filter(a => a.yes && !a.off)
+  return taste.opinions.filter(o => o.value > 0.2 && mine[o.word] && /^(colour|fabric|piece|pattern)/.test(o.word) && yes.some(a => a.words[o.word] >= 1)).slice(0, 2).map(o => inWords(o.word))
+}
+
+/** The verdict with his taste. What he will like but hardly needs is a maybe, with the reason. Useful stays useful. */
+export function withTaste(r: PurchaseReport, taste: Taste, answers: Answers): { verdict: PurchaseReport['verdict']; reasons: string[] } {
+  const told = saidYes(r.candidate, taste, answers), loves = taste.n >= ADVICE.knows && told.length > 0 && taste.like(wordsOf(r.candidate)) >= ADVICE.loves
+  if (!loves) return r
+  const because = `You will probably like it: you said yes to ${sentence(told)}.`
+  if (r.verdict !== 'skip' || (!r.newOutfits.length && !r.over?.outfits.length)) return { verdict: r.verdict, reasons: [because, ...r.reasons] }
+  // The kind of day it helps most says little when it helps so little
+  return { verdict: 'maybe', reasons: [because, ...r.reasons.map(s => s.replace(/^Adds /, 'It adds little: ')).filter(s => !/^Helps most/.test(s))] }
+}
+
 /** What to buy next, and one thing he would not have thought of. The season he shops for comes first. */
 export function advise(owned: Garment[], weights: Weights, answers: Answers, taste: Taste, season: Season): Advised {
   const base = [...owned, ...planned(answers)], now = contextScores(base, weights), before = totalOf(now, weights), variety = differentOf(base, weights)
   const missing = now.filter(c => weights[c.occasion] >= ADVICE.days && c.coverage < ADVICE.gap).sort((a, b) => +(b.season === season) - +(a.season === season) || (1 - b.coverage) * weights[b.occasion] - (1 - a.coverage) * weights[a.occasion])[0]
-  const liked = Object.entries(answers).filter(([, a]) => a.yes && !a.off)
 
   const judge = (idea: Idea, base: Garment[], before: number) => {
     const contexts = contextScores([...base, idea], weights), need = isHeavy(idea) ? coatNeed(base, idea, weights) : undefined
@@ -138,7 +156,7 @@ export function advise(owned: Garment[], weights: Weights, answers: Answers, tas
     else if (!near.some(g => fabricOf(g) === fabricOf(idea)) && !['plain', 'poplin'].includes(idea.fabric)) out.push(`Your first ${GROUP(idea) === 'upper' ? `piece in ${FABRIC[idea.fabric] ?? idea.fabric}` : `${idea.fabric === 'nylon' ? 'mesh' : idea.fabric} ${one(idea)}`}.`)
     else if (!near.some(g => colourIn(g) === colourIn(idea))) out.push(`The first ${colourIn(idea) === 'white' ? 'cream' : colourIn(idea)} among your ${GROUP(idea) === 'upper' ? 'tops and layers' : GROUP(idea) === 'bottom' ? 'trousers' : 'shoes'}.`)
     // Only what he said yes to himself, never a guess
-    const mine = wordsOf(idea), told = taste.opinions.filter(o => o.value > 0.2 && mine[o.word] && /^(colour|fabric|piece|pattern)/.test(o.word) && liked.some(([, a]) => a.words[o.word] >= 1)).slice(0, 2).map(o => inWords(o.word))
+    const told = saidYes(idea, taste, answers)
     if (told.length && like > 0.55) out.push(`You said yes to ${sentence(told)}.`)
     return out
   }
@@ -150,7 +168,7 @@ export function advise(owned: Garment[], weights: Weights, answers: Answers, tas
   let surprise: Advice | undefined
   for (const { x } of wild.slice(0, 8)) { const a = finish(x); if (a.count >= ADVICE.reach) { surprise = a; break } }
   const more: typeof scored = [], taken = new Set([pick, ...scored.filter(x => x.idea === surprise?.idea)].filter(Boolean).map(x => familyOf(x.idea)))
-  for (const x of scored) if (more.length < 5 && (taste.n < 8 || x.like > 0.45) && !taken.has(familyOf(x.idea))) { more.push(x); taken.add(familyOf(x.idea)) }
+  for (const x of scored) if (more.length < 5 && (taste.n < ADVICE.knows || x.like > 0.45) && !taken.has(familyOf(x.idea))) { more.push(x); taken.add(familyOf(x.idea)) }
   return {
     gap: missing && { occasion: missing.occasion, season: missing.season, has: Math.round(missing.effective), needs: weights[missing.occasion] * 2 },
     pick: pick && finish(pick), surprise, more: more.map(x => finish(x)),
@@ -179,7 +197,8 @@ export function nextCard(owned: Garment[], weights: Weights, looks: Look[], answ
   const asked = new Map<string, number>()
   for (const [k] of given) { const i = ideaOf(k); if (i) asked.set(i.kind, (asked.get(i.kind) ?? 0) + 1) }
   // About one of his own outfits after every two pieces
-  const mine = looks.map(look => ({ look, items: look.ids.map(id => owned.find(g => g.id === id)).filter((g): g is Garment => !!g).sort((a, b) => ORDER.indexOf(a.slot) - ORDER.indexOf(b.slot)) })).filter(l => l.items.length === l.look.ids.length && open(l.look.key))
+  const mine = looks.map(look => ({ look, items: look.ids.map(id => owned.find(g => g.id === id)).filter((g): g is Garment => !!g).sort((a, b) => ORDER.indexOf(a.slot) - ORDER.indexOf(b.slot)) }))
+    .map(l => { const shirt = openShirt(l.items); return shirt ? { ...l, items: [shirt, ...l.items.filter(g => g !== shirt)] } : l }).filter(l => l.items.length === l.look.ids.length && open(l.look.key))
   const pieces = given.filter(([k]) => k.startsWith('idea:')).length, own = given.length - pieces
   if (mine.length && pieces >= 2 * (own + 1)) {
     const best = mine.map(l => ({ l, v: taste.doubt(wordsOfOutfit(l.items)) - 0.5 * Math.max(0, ...last.filter(k => k.startsWith('look:')).map(k => looks.find(x => x.key === k)?.ids.filter(i => l.look.ids.includes(i)).length ?? 0)) / l.items.length })).sort((a, b) => b.v - a.v)[0].l

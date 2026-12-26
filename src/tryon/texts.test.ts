@@ -31,6 +31,13 @@ describe('front', () => {
     expect(lineOf(coat, 'White tee')).toContain('only at the neck')
     expect(lineOf(frontText([tee]), 'White tee')).not.toContain('visible')
   })
+  it('says that a shirt over a t-shirt is open, also with a jacket on top', () => {
+    const shirt = g('White oxford', 'top', 'oxford shirt'), t = frontText([shirt, jeans, tee, g('Red jacket', 'outer', 'denim jacket'), shoes])
+    expect(lineOf(t, 'Red jacket')).toContain('worn open over the oxford shirt')
+    expect(lineOf(t, 'White oxford')).toContain('worn open over the t-shirt')
+    expect(lineOf(t, 'White tee')).toContain('visible at the neck and down the open front')
+    expect(t.indexOf('White oxford:')).toBeLessThan(t.indexOf('White tee:'))
+  })
   it('fits any person, and adds a correction once', () => {
     expect(t).not.toMatch(/\b(man|he|his|him|she|her)\b/i)
     const fixed = frontText(fit, '  the loop is on\n the other leg ')

@@ -1,4 +1,5 @@
 import type { Garment, Pose, Slot } from '../types'
+import { openShirt } from '../engine/engine'
 
 // The words sent with the photos, by the app or by hand. The structure and the short sentences are proven: change with care.
 
@@ -8,6 +9,9 @@ export const POSES: Record<Pose, string> = { front: 'front', left: 'left side', 
 /** As someone looking at you sees it: outside first, then down to the shoes. The proven texts use this order. */
 const SEEN: Slot[] = ['outer', 'mid', 'top', 'bottom', 'shoes']
 export const worn = (pieces: Garment[]): Garment[] => [...pieces].sort((a, b) => SEEN.indexOf(a.slot) - SEEN.indexOf(b.slot))
+
+/** A shirt worn open is a layer, whatever it is on other days. */
+const laid = (pieces: Garment[]): Garment[] => { const shirt = openShirt(pieces); return shirt ? pieces.map(g => (g === shirt ? { ...g, slot: 'mid' } : g)) : pieces }
 
 const line = (s: string) => s.replace(/\s+/g, ' ').trim()
 const sentence = (s: string) => line(s).replace(/[.,;:\s]+$/, '') + '.'
@@ -54,7 +58,8 @@ const again = (g: Garment) => {
 /** One sentence from him about what was wrong. Used for one attempt. */
 const fix = (note?: string) => (note && line(note) ? `\nImportant: ${sentence(line(note).slice(0, 240))}` : '')
 
-export function frontText(pieces: Garment[], note?: string): string {
+export function frontText(clothes: Garment[], note?: string): string {
+  const pieces = laid(clothes)
   return `Photorealistic full-body studio photo of the person in the attached photos, facing the camera, arms relaxed slightly away from the body. The person wears exactly the attached clothes, nothing else.
 ${worn(pieces).map(g => front(g, pieces)).join('\n')}
 Copy colours, stripes, buttons, stitching and logos exactly from the photos. Keep the face, hair, height and body exactly. Do not slim the clothes. The clothes hang clean and pressed, with only a few soft natural folds. Copy no clothes, creases or wrinkles from the photos of the person. Background: plain warm beige studio wall and floor, clearly sand coloured, never white, grey or cream like the walls in the attached photos. Soft light, head to shoes in frame, no text.${fix(note)}`
@@ -69,7 +74,7 @@ const VIEW = {
 /** own: a photo of him from that side goes along. It shows other clothes, so its use is spelled out. */
 function otherText(pose: Exclude<Pose, 'front'>, pieces: Garment[], own: boolean, note?: string): string {
   return `The same person in the same outfit as in the front photo, same studio, light, camera distance and size in frame, ${VIEW[pose]}. Arms relaxed slightly away from the body.
-${worn(pieces).map(again).join('\n')}
+${worn(laid(pieces)).map(again).join('\n')}
 ${own ? `The photo of the person ${pose === 'back' ? 'from behind' : 'from the side'} in other clothes only shows hair and body shape. ` : ''}Do not slim the clothes, add no logos. Head to shoes in frame, no text.${fix(note)}`
 }
 export const backText = (pieces: Garment[], own: boolean, note?: string) => otherText('back', pieces, own, note)

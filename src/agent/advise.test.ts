@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_WEIGHTS as W } from '../engine/demo'
 import type { Garment, Occasion, Season } from '../types'
-import { advise, nextCard, owns, planned, wordsOfCard } from './advise'
+import { evaluatePurchase } from '../engine/engine'
+import { advise, nextCard, owns, planned, withTaste, wordsOfCard } from './advise'
 import { IDEAS, ideaOf } from './ideas'
-import { learn, loudness, familyOf, wordsOf, type Answers } from './taste'
+import { learn, loudness, familyOf, refreshed, wordsOf, wordsOfOutfit, type Answers } from './taste'
 
 let n = 0
 const own = (name: string, slot: Garment['slot'], kind: string, color: string, formality = 3, seasons: Season[] = ['warm', 'cold'], occasions: Occasion[] = ['work', 'casual', 'evening']): Garment =>
@@ -53,6 +54,36 @@ describe('advice', () => {
     expect(r.pick!.outfits.flatMap(o => o.items).some(g => g.id === 'idea:dark-brown-suede-loafers')).toBe(false)
   })
   it('stays quiet while the wardrobe is empty', () => { expect(ask({}, []).pick).toBeUndefined(); expect(ask({}, [mine[0]]).pick).toBeUndefined() })
+})
+
+describe('the verdict with his taste', () => {
+  const piece: Garment = { ...own('Rust corduroy overshirt', 'mid', 'corduroy overshirt', '#99492a', 3, ['cold']), status: 'candidate' }, r = { ...evaluatePurchase(mine, piece, W), verdict: 'skip' as const }
+  const eight = (slugs: string[], good: boolean) => Object.assign({}, ...slugs.map(s => (good ? yes(s) : no(s)))) as Answers
+  const cords = ['rust-corduroy-overshirt', 'olive-corduroy-overshirt', 'burgundy-corduroy-overshirt', 'camel-corduroy-overshirt', 'camel-wide-corduroy-trousers', 'olive-wide-corduroy-trousers', 'rust-brushed-knit-sweater', 'charcoal-wool-overshirt']
+  it('turns a skip into a maybe when he will love it, and says why', () => {
+    const a = eight(cords, true), v = withTaste(r, learn(a), a)
+    expect(v.verdict).toBe('maybe'); expect(v.reasons[0]).toMatch(/You will probably like it: you said yes to /); expect(v.reasons[1]).toMatch(/^It adds little: about \d/)
+    expect(withTaste({ ...r, verdict: 'buy' }, learn(a), a).verdict).toBe('buy')
+  })
+  it('stays a skip without enough answers, or when he does not like it', () => {
+    const few = eight(cords.slice(0, 3), true), against = eight(cords, false)
+    expect(withTaste(r, learn(few), few)).toBe(r); expect(withTaste(r, learn(against), against)).toBe(r)
+  })
+})
+
+describe('words of an outfit', () => {
+  const [white, black, , sweater, , jeans, , shoes] = mine, polo = { ...own('Navy polo', 'mid', 'knit polo', '#232f46'), slot: 'mid' as const }, shirt = own('Denim shirt', 'top', 'denim shirt', '#4a6a94', 2.6)
+  it('do not depend on the order of the pieces', () => {
+    const a = [white, polo, jeans, shoes]
+    expect(wordsOfOutfit([...a].reverse())).toEqual(expect.objectContaining(wordsOfOutfit(a)))
+    expect(wordsOfOutfit([polo, white, jeans, shoes])['mix:collar under a layer']).toBeUndefined()
+    expect(wordsOfOutfit([sweater, mine[2], jeans, shoes])['mix:collar under a layer']).toBe(1)
+  })
+  it('know an open shirt', () => { expect(wordsOfOutfit([shirt, black, jeans, shoes])['mix:open shirt over a t-shirt']).toBe(1) })
+  it('are taken anew for old answers, unless a piece is gone', () => {
+    const key = `look:v2:p:${[white, polo, jeans, shoes].map(g => g.id).join('+')}`, a: Answers = { [key]: { yes: true, words: { wrong: 1 }, at: 5 }, 'look:v2:p:gone': { yes: true, words: { kept: 1 }, at: 5 } }, r = refreshed(a, [...mine, polo])
+    expect(r[key].words.wrong).toBeUndefined(); expect(r[key].at).toBe(5); expect(r['look:v2:p:gone'].words).toEqual({ kept: 1 })
+  })
 })
 
 describe('what he owns', () => {

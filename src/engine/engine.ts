@@ -1,7 +1,7 @@
 import type {
   ContextScore, Garment, Occasion, Outfit, PurchaseReport, Season, Slot, Suggestion, WardrobeScore, Weights,
 } from '../types'
-import { colorMatch, deltaE } from './color'
+import { colorMatch, deltaE, lab } from './color'
 import { ARCHETYPES } from './archetypes'
 
 export const OCCASIONS: Occasion[] = ['work', 'casual', 'evening', 'sport']
@@ -15,7 +15,7 @@ export const TUNING = {
   weeksNoRepeat: 2,
   /** How much each slot changes the look of an outfit, 0 to 1 */
   visibility: {
-    warm: { top: 0.9, mid: 0, outer: 0, bottom: 0.7, shoes: 0.4 },
+    warm: { top: 0.9, mid: 0.85, outer: 0, bottom: 0.7, shoes: 0.4 },
     // The layer comes off indoors, so both pieces are seen about equally
     cold: { top: 0.85, mid: 0.85, outer: 0.85, bottom: 0.7, shoes: 0.4 },
   } as Record<Season, Record<Slot, number>>,
@@ -23,6 +23,13 @@ export const TUNING = {
   thinAtWork: 0.4,
   /** A light jacket straight over a top, next to a sweater over it */
   jacketOverTop: 0.9,
+  /** A light jacket over a sweater or an open shirt: seen outside, off indoors. 0 = the same outfit, 1 = another one */
+  jacketOverLayer: 0.5,
+  /** A shirt worn open over a t-shirt. Crisp ones look less natural open, and two of the same colour melt together */
+  openCrisp: 0.85,
+  openSame: 0.75,
+  /** An open shirt is this much more casual than a closed one */
+  openCasual: 1,
   /** Heavy coats: how many dress levels more casual than the outfit is still fine, and how many dressier */
   coatBelow: 1,
   coatAbove: 2,
@@ -52,12 +59,38 @@ function patternMatch(a: Garment, b: Garment): number {
   return pats.every(p => p === 'bold') ? 0.35 : pats.includes('bold') && pats.includes('subtle') ? 0.7 : 1
 }
 
-const words = (g: Garment) => `${g.kind} ${g.name}`.toLowerCase()
+/** Names from the app may hold signs that keep a word on one line */
+const words = (g: Garment) => `${g.kind} ${g.name}`.toLowerCase().replace(/\u2060/g, '').replace(/[\u2010\u2011]/g, '-')
 /** A polo worn as a layer. A polo neck is a turtleneck, so it does not count. */
 const poloLayer = (g: Garment) => g.slot === 'mid' && /\bpolo\b(?![ -]?neck)|\brugby\b/.test(words(g))
 const collaredTop = (g: Garment) => g.slot === 'top' && /\bpolo\b(?![ -]?neck)|(^| )shirt\b/.test(words(g).replace(/\bt[ -]shirt/g, 'tee'))
 /** Two collars on top of each other. A blazer or an overshirt over a shirt is fine. */
 const twoCollars = (a: Garment, b: Garment) => (poloLayer(a) && collaredTop(b)) || (poloLayer(b) && collaredTop(a))
+
+/** A shirt with buttons all the way down, not too formal and not tight. Those can be worn open over a t-shirt. */
+export const canOpen = (g: Garment) => g.slot === 'top' && g.fit !== 'slim' && g.formality < 4.5
+  && /\bshirt\b|\bflannel\b/.test(words(g).replace(/\bt[ -]?shirt|polo[ -]?shirt|sweat[ -]?shirt|under[ -]?shirt|long[ -]sleeve shirt|rugby[ -]?shirt/g, '')) && !/\bpolo\b|\brugby\b|\bhenley\b/.test(words(g))
+const underOpen = (g: Garment) => g.slot === 'top' && /\bt[ -]?shirt\b|\btee\b|\btank\b/.test(words(g)) && !/\bpolo\b/.test(words(g))
+/** The shirt that is worn open in this outfit, if there is one. Then the t-shirt under it is the other top. */
+export function openShirt(items: Garment[]): Garment | undefined {
+  const tops = items.filter(g => g.slot === 'top')
+  return tops.length > 1 && tops.some(underOpen) ? tops.find(canOpen) : undefined
+}
+/** Is there something over the top that is no jacket? */
+export const layered = (items: Garment[]) => items.some(g => g.slot === 'mid') || !!openShirt(items)
+
+/** The same shirt as a layer. `closed` leads back to the piece he owns. */
+const opened = new WeakMap<Garment, Garment>(), closed = new WeakMap<Garment, Garment>()
+function asLayer(g: Garment): Garment {
+  let o = opened.get(g)
+  if (!o) { opened.set(g, (o = { ...g, slot: 'mid', formality: Math.max(Math.min(2, g.formality), g.formality - TUNING.openCasual) })); closed.set(o, g) }
+  return o
+}
+function openWorth(tee: Garment, shirt: Garment): number {
+  const crisp = /oxford|poplin|dress|formal/.test(words(shirt)) ? TUNING.openCrisp : 1
+  const same = deltaE(tee.color, shirt.color) < 14 || [tee, shirt].every(g => lab(g.color).L > 85 && lab(g.color).C < 10)
+  return crisp * (same ? TUNING.openSame : 1)
+}
 
 /** 0 to 1. Do these two pieces work in the same outfit? */
 export const pairScore = remember((a: Garment, b: Garment): number => {
@@ -87,44 +120,70 @@ export function isHeavy(g: Garment): boolean {
   return /coat|puffer|parka|(^| )down|padded|quilted|shearling/.test(g.kind) && !/raincoat|rain coat/.test(g.kind)
 }
 
-/** axes: top, layer (sweater or light jacket), bottom, shoes */
-interface Grid { axes: (Garment | null)[][]; quality: Float64Array; count: number }
+/**
+ * axes: top, layer (sweater, open shirt or light jacket), bottom, shoes. outside: how many outfits each one is worth with
+ * the light jackets that go over it, 1 = none. Those are no combinations of their own.
+ */
+interface Grid { axes: (Garment | null)[][]; quality: Float64Array; count: number; outside: Float64Array; /** 0.5 for an open shirt outfit that is worn in both seasons, so that it counts once in all */ share: Float64Array }
+
+/** One outfit with these jackets over it, one at a time or none. A jacket makes it partly another outfit. */
+function worthOutside(jackets: Garment[]): number {
+  const s = TUNING.jacketOverLayer, all = [null, ...jackets]
+  return all.reduce((sum, a) => sum + 1 / all.reduce((c, b) => c + 1 - s * (1 - (a === b ? 1 : a && b ? similarity(a, b) : 0)), 0), 0)
+}
 
 /**
  * Quality of every combination, 0 where it does not work.
- * Warm: top + bottom + shoes. Cold: the same plus a sweater or a light jacket.
- * Heavy coats and a jacket over a sweater never make a new outfit, so they are not in here.
+ * Warm: top + bottom + shoes, with or without an open shirt. Cold: the same plus a sweater, an open shirt or a light jacket.
+ * Heavy coats and a jacket over a sweater are no combinations of their own, so they are not in the list.
  */
 function grid(items: Garment[], occasions: Occasion[], season: Season): Grid {
   const bits = (g: Garment) => occasions.reduce((m, o, i) => (g.occasions.includes(o) ? m | (1 << i) : m), 0)
   const pool = items.filter(g => bits(g) && g.seasons.includes(season) && !isHeavy(g))
   const by = (s: Slot) => pool.filter(g => g.slot === s)
   const tops = by('top'), bottoms = by('bottom'), shoes = by('shoes')
-  const layers: (Garment | null)[] = season === 'cold' ? [...by('mid'), ...by('outer')] : [null]
+  const shirts = tops.some(underOpen) ? tops.filter(canOpen).map(asLayer) : []
+  const layers: (Garment | null)[] = season === 'cold' ? [...by('mid'), ...by('outer'), ...shirts] : [null, ...shirts]
   const quality = new Float64Array(tops.length * layers.length * bottoms.length * shoes.length)
   const table = (a: (Garment | null)[], b: (Garment | null)[]) => a.map(x => b.map(y => {
     const v = x && y ? pairScore(x, y) : 1
     return v >= TUNING.minPair ? v : 0
   }))
-  const tl = table(tops, layers), tb = table(tops, bottoms), ts = table(tops, shoes)
+  const tl = table(tops, layers).map((row, i) => row.map((v, j) => { const shirt = layers[j] && closed.get(layers[j]!); return shirt && !(underOpen(tops[i]) && shirt !== tops[i]) ? 0 : v })), tb = table(tops, bottoms), ts = table(tops, shoes)
   const lb = table(layers, bottoms), ls = table(layers, shoes), bs = table(bottoms, shoes)
   // All pieces must share at least one occasion
   const all = (1 << occasions.length) - 1
   const mt = tops.map(bits), ml = layers.map(l => (l ? bits(l) : all)), mb = bottoms.map(bits), ms = shoes.map(bits)
   const onlyWork = occasions.length === 1 && occasions[0] === 'work'
+  // Which light jackets go over what, one bit per jacket
+  const jackets = season === 'cold' ? by('outer').slice(0, 30) : [], outside = new Float64Array(quality.length).fill(1), known = new Map<number, number>()
+  const goes = (list: (Garment | null)[]) => list.map(g => (g && g.slot !== 'outer' ? jackets.reduce((m, j, i) => (pairScore(j, g) >= TUNING.minPair ? m | (1 << i) : m), 0) : 0))
+  const [jt, jl, jb, js] = [tops, layers, bottoms, shoes].map(goes), mj = jackets.map(bits)
+  const worth = (mask: number, days: number) => {
+    const on = jackets.filter((_, i) => mask & (1 << i) && mj[i] & days), key = on.reduce((m, j) => m | (1 << jackets.indexOf(j)), 0)
+    let w = known.get(key)
+    if (w === undefined) known.set(key, (w = worthOutside(on)))
+    return w
+  }
+  const share = new Float64Array(quality.length).fill(1), always = (g: Garment) => g.seasons.length > 1
   let at = 0, count = 0
   tops.forEach((t, i) => layers.forEach((l, j) => {
-    const upper = tl[i][j] * (t.thin && onlyWork ? TUNING.thinAtWork : 1) * (l?.slot === 'outer' ? TUNING.jacketOverTop : 1)
+    const shirt = l && closed.get(l)
+    // Under an open shirt a thin t-shirt is fine: the shirt stays on
+    const upper = tl[i][j] * (t.thin && onlyWork && !shirt ? TUNING.thinAtWork : 1) * (l?.slot === 'outer' ? TUNING.jacketOverTop : 1) * (shirt ? openWorth(t, shirt) : 1)
     for (let b = 0; b < bottoms.length; b++) for (let s = 0; s < shoes.length; s++) {
       const k = at++
       if (!tl[i][j] || !(mt[i] & ml[j] & mb[b] & ms[s])) continue
       const pairs = tl[i][j] * tb[i][b] * ts[i][s] * lb[j][b] * ls[j][s] * bs[b][s]
       if (!pairs) continue
       quality[k] = (upper / tl[i][j]) * pairs ** (l ? 1 / 6 : 1 / 3)
+      const over = jt[i] & jl[j] & jb[b] & js[s]
+      if (shirt && [t, l, bottoms[b]!, shoes[s]!].every(always)) share[k] = 0.5
+      if (over) outside[k] = worth(over, mt[i] & ml[j] & mb[b] & ms[s])
       count++
     }
   }))
-  return { axes: [tops, layers, bottoms, shoes], quality, count }
+  return { axes: [tops, layers, bottoms, shoes], quality, count, outside, share }
 }
 
 function listOf({ axes: [tops, layers, bottoms, shoes], quality }: Grid): Outfit[] {
@@ -132,7 +191,7 @@ function listOf({ axes: [tops, layers, bottoms, shoes], quality }: Grid): Outfit
   let i = 0
   for (const t of tops) for (const l of layers) for (const b of bottoms) for (const s of shoes) {
     const q = quality[i++]
-    if (q) out.push({ items: [t, l, b, s].filter((g): g is Garment => !!g), quality: q })
+    if (q) out.push({ items: [t, l && (closed.get(l) ?? l), b, s].filter((g): g is Garment => !!g), quality: q })
   }
   return out
 }
@@ -145,7 +204,7 @@ export const outfitsFor = (items: Garment[], occasion: Occasion, season: Season)
  * black t-shirt adds combinations but almost no variety. How alike two outfits are is a
  * product over the slots, so the crowding is summed one slot at a time, not pair by pair.
  */
-function effective({ axes, quality, count }: Grid, season: Season, weigh = true): number {
+function effective({ axes, quality, count, outside, share }: Grid, season: Season, weigh = true): number {
   if (!count) return 0
   let crowd = Float64Array.from(quality, q => (q ? 1 : 0))
   let stride = crowd.length
@@ -154,7 +213,7 @@ function effective({ axes, quality, count }: Grid, season: Season, weigh = true)
     stride /= n
     if (n === 1) continue
     const seen = TUNING.visibility[season]
-    const keep = axis.map(a => axis.map(b => 1 - seen[a!.slot] * (1 - similarity(a!, b!))))
+    const keep = axis.map(a => axis.map(b => (a === b ? 1 : 1 - seen[(a ?? b)!.slot] * (1 - (a && b ? similarity(a, b) : 0)))))
     const next = new Float64Array(crowd.length)
     for (let start = 0; start < crowd.length; start += block) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const k = keep[i][j], to = start + i * stride, from = start + j * stride
@@ -163,7 +222,7 @@ function effective({ axes, quality, count }: Grid, season: Season, weigh = true)
     crowd = next
   }
   let sum = 0
-  for (let i = 0; i < quality.length; i++) if (quality[i]) sum += (weigh ? quality[i] : 1) / crowd[i]
+  for (let i = 0; i < quality.length; i++) if (quality[i]) sum += ((weigh ? quality[i] : share[i]) * outside[i]) / crowd[i]
   return sum
 }
 
@@ -185,7 +244,7 @@ export function coatSuits(coat: Garment, items: Garment[], occasion: Occasion): 
 export function coatNeed(owned: Garment[], coat: Garment, weights: Weights): { suits: number; fresh: number; total: number; outfits: Outfit[] } {
   const mine = owned.filter(g => g.id !== coat.id && isHeavy(g)), days = OCCASIONS.filter(o => weights[o])
   // Over a sweater or another layer. A light jacket is already the coat of its outfit.
-  const all = listOf(seasonGrid(owned, weights, 'cold')).filter(o => o.items.some(g => g.slot === 'mid'))
+  const all = listOf(seasonGrid(owned, weights, 'cold')).filter(o => layered(o.items))
   const outfits: Outfit[] = []
   let fresh = 0
   for (const o of all) {
@@ -200,13 +259,21 @@ export function coatNeed(owned: Garment[], coat: Garment, weights: Weights): { s
 /** Coats and light jackets from this list that go over a finished winter outfit, best first. */
 export function coatsOver(list: Garment[], o: Outfit): Garment[] {
   const days = OCCASIONS.filter(d => o.items.every(g => g.occasions.includes(d)))
-  if (!o.items.some(g => g.slot === 'mid')) return []
+  if (!layered(o.items)) return []
   const score = (c: Garment) => o.items.reduce((s, g) => s + colorMatch(c.color, g.color), 0) / o.items.length
     - 0.1 * Math.abs(c.formality - Math.max(...o.items.map(g => g.formality)))
   return list
     .filter(c => c.slot === 'outer' && !o.items.includes(c) && c.seasons.includes('cold')
       && (isHeavy(c) ? days.some(d => coatSuits(c, o.items, d)) : o.items.every(g => pairScore(c, g) >= TUNING.minPair)))
     .sort((a, b) => score(b) - score(a))
+}
+
+/** The finished winter outfits a light jacket goes over, with the jacket on. The best first. */
+export function overLayers(owned: Garment[], jacket: Garment, weights: Weights): { outfits: Outfit[]; total: number } {
+  if (jacket.slot !== 'outer' || isHeavy(jacket)) return { outfits: [], total: 0 }
+  const all = listOf(seasonGrid(owned.filter(g => g.id !== jacket.id), weights, 'cold')).filter(o => layered(o.items))
+  const pair = (o: Outfit) => o.items.reduce((s, g) => s + pairScore(jacket, g), 0) / o.items.length
+  return { total: all.length, outfits: all.filter(o => coatsOver([jacket], o).length).map(o => ({ ...withCoat(o, jacket), quality: o.quality * pair(o) })).sort((a, b) => b.quality - a.quality) }
 }
 
 /** The outfit with a coat on, in the order you put things on. */
@@ -241,7 +308,8 @@ export function varied(outfits: Outfit[], limit: number): Outfit[] {
  * as possible from all the ones before it. Coats that only go on top are left out.
  */
 export function everyOutfit(owned: Garment[], weights: Weights): Outfit[] {
-  const left = SEASONS.flatMap(season => listOf(seasonGrid(owned, weights, season)))
+  // An open shirt outfit may be in both seasons
+  const left = [...new Map(SEASONS.flatMap(season => listOf(seasonGrid(owned, weights, season))).map(o => [key(o), o])).values()]
   // Sum of the likeness to everything picked so far, kept per outfit so each pick stays cheap
   const alike = new Float64Array(left.length), used = new Uint8Array(left.length), out: Outfit[] = []
   while (out.length < left.length) {
@@ -283,7 +351,7 @@ export function scoreWardrobe(items: Garment[], weights: Weights): WardrobeScore
   const contexts = contextScores(items, weights)
   return {
     total: totalOf(contexts, weights), contexts,
-    outfitCount: SEASONS.reduce((n, season) => n + seasonGrid(items, weights, season).count, 0),
+    outfitCount: SEASONS.reduce((n, season) => { const g = seasonGrid(items, weights, season); return n + g.quality.reduce((c, q, i) => (q ? c + g.share[i] : c), 0) }, 0),
     different: differentOf(items, weights),
   }
 }
@@ -392,7 +460,7 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
       costPerOutfit: candidate.price && need.fresh ? candidate.price / need.fresh : undefined,
     }
   }
-  const verdict = !newOutfits.length ? 'skip' : efficiency >= TUNING.buyAt ? 'buy' : efficiency >= TUNING.maybeAt ? 'maybe' : 'skip'
+  const verdict = !newOutfits.length && gain < 0.05 ? 'skip' : efficiency >= TUNING.buyAt ? 'buy' : efficiency >= TUNING.maybeAt ? 'maybe' : 'skip'
 
   const reasons: string[] = []
   if (!newOutfits.length) reasons.push('It completes no outfit with what you own.')
@@ -402,12 +470,14 @@ export function evaluatePurchase(owned: Garment[], candidate: Garment, weights: 
       ? 'Those outfits look almost the same as ones you already have.'
       : `Helps most with ${biggestLift(before.contexts, after.contexts, weights)}.`)
   }
+  const over = candidate.slot === 'outer' ? overLayers(owned, candidate, weights) : undefined
+  if (over?.outfits.length) reasons.push(`Also goes over ${over.outfits.length === over.total ? `all ${over.total}` : `${over.outfits.length} of ${over.total}`} outfits with a sweater or an open shirt. Those count partly.`)
   if (duplicates.length) reasons.push(`Close to your ${duplicates[0].garment.name}.`)
   if (candidate.slot === 'top' && /t-shirt|tee\b/.test(candidate.kind) && weights.work) reasons.push(candidate.thin
     ? 'Thin fabric, so it counts for less at work.'
     : 'Feel the fabric first: a thin one is worth less at work.')
   return {
-    candidate, verdict, before, after, gain, efficiency, different, newOutfits, duplicates, reasons,
+    candidate, verdict, before, after, gain, efficiency, different, newOutfits, duplicates, reasons, over,
     costPerOutfit: candidate.price && newOutfits.length ? candidate.price / Math.max(1, different) : undefined,
   }
 }

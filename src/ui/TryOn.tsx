@@ -11,6 +11,7 @@ import { Gallery, Side } from './look/Gallery'
 import { Paid } from './look/Paid'
 import { SaveFiles } from './look/SaveFiles'
 import { Stage } from './look/Stage'
+import { openShirt } from '../engine/engine'
 import { useLook } from './look/useLook'
 import { Pic } from './parts'
 import './look/look.css'
@@ -61,7 +62,8 @@ export function TryOn({ garments, settings, wear, setWear, goSettings }: {
   }
   const drop = (l: Look) => run('Deleting', async () => { await deleteLook(l.key); if (opened?.key === l.key) setOpened(undefined) })
   const toggle = (g: Garment) => setWear(wear.includes(g.id) ? wear.filter(x => x !== g.id)
-    : [...wear.filter(id => garments.find(x => x.id === id)?.slot !== g.slot), g.id])
+    // A shirt may go open over a t-shirt, everything else replaces what was there
+    : [...wear.filter(id => { const x = garments.find(y => y.id === id); return x?.slot !== g.slot || (!!x && !!openShirt([x, g])) }), g.id])
 
   return <>
     <header><h1>Try on</h1></header>
