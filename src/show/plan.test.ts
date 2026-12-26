@@ -20,6 +20,10 @@ describe('line-up', () => {
     expect(new Set(lineUp(owned, settings, has, 'work', 'warm', day).map(s => s.key))).toEqual(new Set(warm))
     expect(lineUp(owned, { ...settings, personImageIds: [] }, has, 'work', 'cold', day)).toEqual([])
   })
+  it('starts with a look that can turn', () => {
+    for (const k of all) expect(lineUp(owned, settings, new Set([...all, `${k}:leg-front-back`, `${k}:leg-back-front`]), 'work', 'cold', day).map(s => s.key)).toHaveLength(4)
+    for (const k of all) expect(lineUp(owned, settings, new Set([...all, `${k}:leg-front-back`, `${k}:leg-back-front`]), 'work', 'cold', day, 2)[0].key).toBe(k)
+  })
   it('names the look by its layer and mentions the heavy coat apart', () => {
     const [s] = lineUp(owned, settings, new Set([all[0]]), 'work', 'cold', day)
     expect(s.main.id).toBe('grey')

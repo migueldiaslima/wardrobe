@@ -1,6 +1,7 @@
 import type { Garment, Occasion, Outfit, Season, Settings, Weights } from '../types'
 import { coatsOver, outfitsFor } from '../engine/engine'
 import { lookKey } from '../tryon/looks'
+import { legKey, legsOf } from '../tryon/parts'
 import { people } from '../tryon/people'
 import { bestToday, occasionFor } from '../ui/today'
 
@@ -20,13 +21,17 @@ const OUTSIDE = ['outer', 'mid', 'top'] as const
 /** The piece one sees first. */
 export const mainOf = (items: Garment[]): Garment => OUTSIDE.map(s => items.find(g => g.slot === s)).find(Boolean) ?? items[0]
 
-/** All outfits for a day like this that have a photo of him, best first. Another order every day. */
+/** Outfits for a day like this that have a photo of him, best first. Another order every day. `has` are all saved parts of looks. */
 export function lineUp(owned: Garment[], settings: Settings, has: Set<string>, occasion: Occasion, season: Season, day: Date, limit = 9): Shown[] {
   const me = people(settings).front
   if (!me) return []
   const ready = outfitsFor(owned, occasion, season).filter(o => has.has(lookKey(me, o.items.map(g => g.id))))
-  return bestToday(ready, day.toDateString(), limit).map(o => shown(o, me, owned))
+  // Those that can turn come first, but they do not take the whole line-up
+  const key = (o: Outfit) => lookKey(me, o.items.map(g => g.id)), turns = bestToday(ready.filter(o => canTurn(key(o), has)), day.toDateString(), TURNING), first = new Set(turns)
+  return [...turns, ...bestToday(ready.filter(o => !first.has(o)), day.toDateString(), limit)].slice(0, limit).map(o => shown(o, me, owned))
 }
+const TURNING = 3
+const canTurn = (key: string, has: Set<string>) => ([2, 4] as const).some(n => legsOf(n).every(([a, b]) => has.has(legKey(key, a, b))))
 const shown = (o: Outfit, me: string, owned: Garment[]): Shown =>
   ({ key: lookKey(me, o.items.map(g => g.id)), items: o.items, main: mainOf(o.items), coat: coatsOver(owned, o).find(c => c.coat === 'heavy' || /parka|overcoat|puffer|heavy/.test(c.kind)) })
 
