@@ -20,5 +20,10 @@ Status: approved by Miguel on 25 Dec 2026. The prototype holds photos of him, so
 4. Settings, adding and checking pieces, try-on by hand, preparation list in the new style.
 5. Test on phone and tablet sizes with the old data, then switch over in one release. The old app stays online until then.
 
+## Where it stands
+- Steps 1 and 2 are built as a preview at `?new` (26 Dec 2026). It reads his data and writes only `cut:` pictures, the city and the colour style.
+- The model looks five times at a photo and four times at a frame of a turn. All three views of the feet are needed: without the wide one up to 5% of him is missing in some frames, without the narrow ones light shoes go.
+- Up to three workers share the work. A run took 1.5 s in the test machine. If his phone is slow too: the same runtime has a version for the graphics chip (WebGPU, 29 MB instead of 15).
+
 ## Stays as it is
 Engine, sync, spending limit, storage of pieces and looks. No server, no new cost.

@@ -318,6 +318,9 @@ function SettingsView({ sync, settings, save, garments, restored, clearAll }: {
   }
   return <>
     <header><h1>Settings</h1></header>
+    <section className="panel"><h2>New design, preview</h2>
+      <p>The Today screen of the new design, with your own looks. It changes nothing in this app.</p>
+      <div className="row"><a className="link" data-own href="./?new">Open the preview</a></div></section>
     {!PREVIEW && <>
     <SyncPanel sync={sync} />
     <section className="panel"><h2>Backup</h2><p>One file with every piece and photo. Clearing browser data deletes the wardrobe, so keep a copy.</p>

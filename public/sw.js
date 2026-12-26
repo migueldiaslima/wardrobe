@@ -2,6 +2,8 @@
 const SHELL = 'wardrobe-shell'
 const FONTS = 'wardrobe-fonts'
 const SHARE = 'wardrobe-share'
+/** Files the page loads later, such as the cutout model. Kept from the first use on */
+const LATER = 'wardrobe-later'
 const EXTRAS = ['./manifest.webmanifest', './icon.svg', './icon-192.png']
 const at = path => new URL(path, self.location).href
 
@@ -27,23 +29,33 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
   if (e.request.method === 'POST' && url.pathname.endsWith('/share-target')) return e.respondWith(receive(e.request))
   if (e.request.method !== 'GET') return
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') return e.respondWith(cacheFirst(e.request, FONTS))
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') return e.respondWith(cacheFirst(e, FONTS))
   // Anything else from another site, Google's API included, goes straight to the network
   if (url.origin !== self.location.origin) return
   const home = e.request.mode === 'navigate' && [at('./'), at('./index.html')].includes(url.origin + url.pathname)
-  if (!home) return e.respondWith(cacheFirst(e.request, SHELL))
+  if (!home) return e.respondWith(cacheFirst(e, SHELL, /\/(assets|models)\/[^/]+$/.test(url.pathname) ? LATER : undefined))
   // Open from the cache at once, fetch any new version for next time
   const update = refresh().catch(() => {})
   e.waitUntil(update)
   e.respondWith(caches.match(at('./'), { cacheName: SHELL, ignoreVary: true }).then(hit => hit || fetch(e.request)))
 })
 
-async function cacheFirst(request, name) {
-  const cache = await caches.open(name)
-  const hit = await cache.match(request, { ignoreVary: true })
+/** A file name without the part that changes with every build. */
+const plain = url => url.replace(/-[\w-]{8}(\.\w+)$/, '$1')
+
+async function cacheFirst(e, name, later) {
+  const request = e.request
+  const hit = (await caches.match(request, { cacheName: name, ignoreVary: true })) || (later && await caches.match(request, { cacheName: later, ignoreVary: true }))
   if (hit) return hit
   const res = await fetch(request)
-  if (name === FONTS && (res.ok || res.type === 'opaque')) await cache.put(request, res.clone())
+  const into = later || (name === FONTS ? FONTS : undefined)
+  if (into && (res.ok || res.type === 'opaque')) {
+    const copy = res.clone(), cache = await caches.open(into)
+    // In the background: the page should not wait for a big file to be written
+    e.waitUntil(cache.put(request, copy).then(async () => {
+      if (later) for (const r of await cache.keys()) if (r.url !== request.url && plain(r.url) === plain(request.url)) await cache.delete(r)
+    }).catch(() => {}))
+  }
   return res
 }
 

@@ -121,6 +121,8 @@ export interface SavedLook {
   clip?: Blob
 }
 
+export interface City { name: string; lat: number; lon: number }
+
 export interface Settings {
   geminiKey: string
   weights: Weights
@@ -133,4 +135,8 @@ export interface Settings {
   turnPhotos?: 2 | 4
   /** Dollars per calendar month the app may spend by itself. Never leaves the device */
   monthlyLimit?: number
+  /** Where the forecast is for. He typed it. Not synced */
+  city?: City
+  /** Colours of the showroom: the sand of the photos, or taken from the outfit */
+  look?: 'sand' | 'outfit'
 }

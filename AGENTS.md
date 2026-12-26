@@ -15,6 +15,8 @@ Static web app, no server. React, TypeScript, Vite. Data and photos stay in the 
 | `src/tryon/`, `src/gemini/`, `src/ui/TryOn.tsx`, `src/ui/look/`, `src/ui/Prepare.tsx`, `src/ui/PeoplePhotos.tsx` | Looks: texts, photos, clips, spending limit, preparation list | Looks |
 | `src/turn/` | Clips to frames, the model that turns under the finger | Viewer |
 | `src/ui/` (rest), `src/store/`, `public/` | Screens, storage, backup | C App |
+| `src/show/` | The new design (`?new` until it replaces `src/ui/`), forecast, line-up | Orchestrator only |
+| `src/cutout/`, `public/models/` | Cutouts of him, his turns and his clothes, made on the device | Orchestrator only |
 | `src/sync/`, `src/ui/SyncPanel.tsx` | Sync through the user's own Google Drive | Orchestrator only |
 | `src/vision/`, `tools/` | Photo to garment data and details, crops, cutouts | Details |
 | `tests/e2e/`, `docs/QA.md` | Browser testing | G2 Tester |
@@ -49,6 +51,12 @@ Never ask Miguel questions and never wait for his answer. He talks only to the o
 - Answers come as pull request comments and as commits on `main`. Fetch `main` before each new item.
 - Later items go on stacked branches (`c-app-2`, `c-app-3`), one pull request each, pushed as soon as they pass. The orchestrator merges in order with merge commits, never squash.
 - When the brief is finished, stop with a three line summary. Do not offer choices.
+
+## The new design
+- Plan, choices and steps: `briefs/showroom-plan.md`. No picture of him in the repo, also not in a prototype or a test.
+- Cutouts live under `cut:` on the device. They are never synced or backed up, every device makes its own.
+- The forecast sends the coordinates of the city he typed to Open-Meteo and nothing else. Never ask for his location.
+- `src/show/stage.ts` moves everything without React. It rests when nothing moves: no endless animation.
 
 ## Looks
 - A look is a front photo plus parts with fixed suffixes, see `src/tryon/parts.ts`. A new part needs a new suffix there, or sync and delete will miss it.
